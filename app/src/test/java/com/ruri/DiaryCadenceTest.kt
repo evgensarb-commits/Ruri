@@ -25,7 +25,8 @@ class DiaryCadenceTest {
 
     @Test
     fun highFatigueAllowsAtMostOneThoughtEveryFourHours() {
-        val now = 10_000_000L
+        // Keep the synthetic timestamp larger than the tested interval so lastThoughtAt stays positive.
+        val now = 1_000_000_000L
         assertFalse(DiaryCadence.allowsAt(now, now - 239 * 60_000L, 80.0, defaults))
         assertTrue(DiaryCadence.allowsAt(now, now - 240 * 60_000L, 80.0, defaults))
     }
