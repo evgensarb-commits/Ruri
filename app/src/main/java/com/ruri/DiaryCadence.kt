@@ -22,10 +22,15 @@ internal object DiaryCadence {
         val pauseAt = drift.optDouble("diary_pause_fatigue_at", 95.0).coerceIn(0.0, 100.0)
         if (fatigue >= pauseAt) return false
 
-        val minMinutes = drift.optDouble("diary_min_gap_min", 15.0).coerceIn(1.0, 240.0)
-        val maxMinutes = drift.optDouble("diary_max_gap_min", 90.0).coerceIn(minMinutes, 360.0)
-        val fatigueRatio = fatigue.coerceIn(0.0, 100.0) / 100.0
-        val gapMs = ((minMinutes + (maxMinutes - minMinutes) * fatigueRatio) * 60_000.0).toLong()
+        val minMinutes = drift.optDouble("diary_min_gap_min", 60.0).coerceIn(1.0, 240.0)
+        val maxMinutes = drift.optDouble("diary_max_gap_min", 240.0).coerceIn(minMinutes, 360.0)
+        val level = fatigue.coerceIn(0.0, 100.0)
+        val gapMinutes = when {
+            level <= 50.0 -> minMinutes + (120.0 - minMinutes).coerceAtLeast(0.0) * (level / 50.0)
+            level <= 80.0 -> 120.0 + (maxMinutes - 120.0).coerceAtLeast(0.0) * ((level - 50.0) / 30.0)
+            else -> maxMinutes
+        }.coerceIn(minMinutes, maxMinutes)
+        val gapMs = (gapMinutes * 60_000.0).toLong()
         return lastThoughtAt <= 0L || now - lastThoughtAt >= gapMs
     }
 
