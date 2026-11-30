@@ -143,6 +143,15 @@ object Thinker {
                 persistStatePreservingTurnInFlight(root, state, baselineState)
                 return
             }
+            // The store enforces this too, but checking it here skips a wake that could not
+            // produce an entry BEFORE it costs a model request. Otherwise every routine wake spent
+            // a request and the entry was then dropped in silence: she "thought" invisibly four
+            // times for every entry actually written.
+            if (!DiaryCadence.allows(root, now, lastThoughtTurn)) {
+                state.put("last_thought", now)
+                persistStatePreservingTurnInFlight(root, state, baselineState)
+                return
+            }
             reason = "мысль_по_эмоциям"
         }
 

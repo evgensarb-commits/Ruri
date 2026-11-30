@@ -39,7 +39,14 @@ object EmotionEngine {
             .put("desire_flirt_commander", 12).put("desire_evening_per_h", 1.5)
             .put("desire_from_affection_per_h", 1).put("desire_nsfw_window", 10)
             .put("base_initiative_h", 3.5).put("base_cooldown_h", 3)
-            .put("thought_threshold", 18).put("thought_gamma", 0.9).put("thought_cooldown_min", 12))
+            .put("thought_threshold", 18).put("thought_gamma", 0.9).put("thought_cooldown_min", 12)
+            // Diary cadence. Routine thoughts cannot be written faster than this, fatigue
+            // stretches the gap, and above the pause threshold the diary rests. Without these in
+            // the defaults the numbers lived only in code and could not be tuned.
+            .put("diary_min_gap_min", 60).put("diary_max_gap_min", 240)
+            .put("diary_pause_fatigue_at", 95)
+            // An unsolicited message needs a real quiet window since the last real contact.
+            .put("initiative_min_silence_min", 15))
         .put("lexicon", JSONObject()
             .put("sadness", JSONArray().put("груст").put("плохо").put("тоска").put("тяжело").put("печал"))
             .put("joy", JSONArray().put("рад").put("счаст").put("весел").put("круто").put("кайф"))
