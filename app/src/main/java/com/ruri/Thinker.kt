@@ -10,6 +10,10 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 
 object Thinker {
+
+    /** Room for the one-to-three-sentence diary rewrite; not a target, just a safe ceiling. */
+    private const val REWRITE_TOKENS = 400
+
     private val running = AtomicBoolean(false)
 
     /** Chat gets the thought only when an initiative explicitly decided to write. */
@@ -134,6 +138,11 @@ object Thinker {
             persistStatePreservingTurnInFlight(root, state, baselineState)
             return
         }
+        // The prompt states the available ceiling (ChatStyle.chatDirective), so the request must
+        // use the same number. A diary thought used to be capped at 220 tokens while the directive
+        // promised the Commander's whole allowance, and entries ended mid-sentence: the cap, not
+        // the model, decided where a thought stopped.
+        val thoughtBudget = ChatStyle.replyBudget(root, "")
         var reply: String? = null
         var successfulRouteId = ""
         var followupRequests = 0
@@ -151,9 +160,9 @@ object Thinker {
                     followupRequests++
                     ChatEngine.requestToolFollowup(
                         model, nextMessages, root, routeId, Task.CHAT,
-                        // Continuation of the same turn: same budget, so a long answer
-                        // requested by the Commander is never cut in half.
-                        maxTokens = if (initiative) 400 else 220
+                        // Continuation of the same turn: the same budget, so a reply or a thought
+                        // is never cut in half after a tool call.
+                        maxTokens = thoughtBudget
                     )
                 }
             }
@@ -163,7 +172,7 @@ object Thinker {
                 .put(JSONObject().put("role", "user").put("content",
                     if (initiative) "Напиши сообщение Командиру обычной прозой." else "Напиши внутреннюю мысль для дневника обычной прозой."))
             var requestFailureClassified = false
-            val initial = requestModel(model, messages, root, routeId, if (initiative) 400 else 220) { requestFailureClassified = true }
+            val initial = requestModel(model, messages, root, routeId, thoughtBudget) { requestFailureClassified = true }
             reply = if (initial.isNullOrBlank()) null else ToolLoop.unwrapDiaryReply(root, initial, messages) { next ->
                 requestNext(next)
             }
@@ -241,7 +250,12 @@ object Thinker {
             val fixMessages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", "Ты пишешь личный дневник. Перепиши присланную запись как внутреннюю мысль от первого лица: 1-3 предложения, без сцен, действий, ремарок и обращений к собеседнику. Только чувство и вывод про себя."))
                 .put(JSONObject().put("role", "user").put("content", safeReply))
-            val fixedRaw = if (fixModel != null) runCatching { requestModel(fixModel, fixMessages, root, successfulRouteId, 220) {} }.getOrNull() else null
+            // Bounded on purpose: the instruction above asks for one to three sentences, and this
+            // value matches that. Raised from 220 only enough that three full sentences are never
+            // cut off mid-word.
+            val fixedRaw = if (fixModel != null) {
+                runCatching { requestModel(fixModel, fixMessages, root, successfulRouteId, REWRITE_TOKENS) {} }.getOrNull()
+            } else null
             val fixed = fixedRaw?.let { SecretRedactor.redactText(ToolLoop.stripActions(it).first.trim()) }.orEmpty()
             if (fixed.isNotBlank() && !ChatStyle.looksLikeRoleplayPost(fixed)) {
                 safeReply = fixed
