@@ -896,7 +896,15 @@ object ChatEngine {
 
     internal fun routeChatDiaryAction(root: File, rawText: String, emotion: JSONObject? = null) {
         val safe = SecretRedactor.redactText(rawText.trim())
-        if (safe.isNotBlank()) Diary.append(root, safe, "chat_write_diary", emotion, "thought")
+        // Bypasses the routine cadence: this is her deliberate decision to write an entry, and the
+        // cadence exists to pace unprompted thoughts. Without the bypass an explicit write was
+        // discarded in silence whenever another thought had been written within the hour.
+        if (safe.isNotBlank()) {
+            Diary.append(
+                root, safe, "chat_write_diary", emotion, "thought",
+                bypassCadence = true
+            )
+        }
     }
 
     /**

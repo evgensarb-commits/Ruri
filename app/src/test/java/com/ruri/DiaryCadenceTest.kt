@@ -54,4 +54,42 @@ class DiaryCadenceTest {
         assertTrue(DiaryCadence.allowsAt(now, now - 31 * 60_000L, 0.0, config))
         assertFalse(DiaryCadence.allowsAt(now, now - 6 * 60_000L, 100.0, config))
     }
+
+    @Test
+    fun anExplicitDiaryWriteIsNeverSwallowedByTheCadence() {
+        val dir = java.nio.file.Files.createTempDirectory("ruri-explicit-diary").toFile()
+        try {
+            FileManager.init(dir)
+            EmotionEngine.ensure(dir)
+
+            // A routine thought lands first, which starts the cadence clock.
+            Diary.append(dir, "обычная мысль по эмоциям", "routine", null, "thought")
+
+            // An explicit write from chat follows immediately. The cadence paces unprompted
+            // thoughts; it must not silently discard a deliberate entry.
+            ChatEngine.routeChatDiaryAction(dir, "это я решила записать сама")
+
+            val entries = JSONObject(FileManager.read(dir, "memory/L2_diary.json"))
+                .getJSONArray("entries")
+            val texts = (0 until entries.length()).map { entries.getJSONObject(it).optString("text") }
+            assertTrue("the explicit entry must be stored: " + texts, 
+                texts.any { it.contains("решила записать сама") })
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun routineThoughtsAreStillPaced() {
+        val dir = java.nio.file.Files.createTempDirectory("ruri-paced-diary").toFile()
+        try {
+            FileManager.init(dir)
+            EmotionEngine.ensure(dir)
+            Diary.append(dir, "первая мысль", "routine", null, "thought")
+            // Same path, no bypass: the second routine thought must be paced out.
+            Diary.append(dir, "вторая мысль сразу же", "routine", null, "thought")
+
+            val entries = JSONObject(FileManager.read(dir, "memory/L2_diary.json"))
+                .getJSONArray("entries")
+            assertEquals("a routine repeat must be paced", 1, entries.length())
+        } finally { dir.deleteRecursively() }
+    }
 }
