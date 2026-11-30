@@ -2,6 +2,7 @@ package com.ruri
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -92,5 +93,64 @@ class DiaryCadenceTest {
                 .getJSONArray("entries")
             assertEquals("a routine repeat must be paced", 1, entries.length())
         } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun theCadenceIsTunableFromTheEmotionConfig() {
+        val drift = JSONObject()
+            .put("diary_min_gap_min", 5.0)
+            .put("diary_max_gap_min", 10.0)
+        val now = 10_000_000L
+        // Six minutes after the previous entry, with a five-minute minimum: allowed.
+        assertTrue(DiaryCadence.allowsAt(now, now - 6 * 60_000L, 0.0, drift))
+        // Four minutes: still too soon.
+        assertFalse(DiaryCadence.allowsAt(now, now - 4 * 60_000L, 0.0, drift))
+    }
+
+    @Test
+    fun theDefaultsCarryTheCadenceSoItCanBeEdited() {
+        val root = java.nio.file.Files.createTempDirectory("ruri-cadence-config").toFile()
+        try {
+            FileManager.init(root)
+            EmotionEngine.ensure(root)
+            val drift = JSONObject(FileManager.read(root, "core/emotions.json"))
+                .optJSONObject("drift")
+            assertNotNull("the emotion config must have a drift section", drift)
+            // An hour, stretchable to four, resting at critical fatigue: the numbers the Commander
+            // agreed to, written where he can see and change them.
+            assertEquals(60.0, drift!!.optDouble("diary_min_gap_min", -1.0), 0.001)
+            assertEquals(240.0, drift.optDouble("diary_max_gap_min", -1.0), 0.001)
+            assertEquals(95.0, drift.optDouble("diary_pause_fatigue_at", -1.0), 0.001)
+            assertEquals(15L, drift.optLong("initiative_min_silence_min", -1L))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun anHourIsReallyTheFloorWithThoseDefaults() {
+        val root = java.nio.file.Files.createTempDirectory("ruri-cadence-floor").toFile()
+        try {
+            FileManager.init(root)
+            EmotionEngine.ensure(root)
+            val drift = EmotionEngine.drift(root)
+            val now = 20_000_000L
+            // She cannot write twice within the hour, which is what stops the every-minute flood.
+            assertFalse(DiaryCadence.allowsAt(now, now - 59 * 60_000L, 0.0, drift))
+            assertTrue(DiaryCadence.allowsAt(now, now - 60 * 60_000L, 0.0, drift))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test
+    fun aRoutineWakeThatCannotWriteIsNotPaidFor() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        // The cadence lives in the store, so without this check every routine wake spent a model
+        // request and the entry was then dropped silently.
+        val gate = thinker.substringAfter("if (routineWake && !initiative) {")
+            .substringBefore("reason = \"мысль_по_эмоциям\"")
+        assertTrue("the routine gate must consult the cadence",
+            gate.contains("DiaryCadence.allows(root, now, lastThoughtTurn)"))
+        // And it must come before the request, which is why the gate sits above the model call.
+        val gateAt = thinker.indexOf("if (routineWake && !initiative) {")
+        val callAt = thinker.indexOf("val initial = requestModel(")
+        assertTrue("the gate must precede the request", gateAt in 1 until callAt)
     }
 }
