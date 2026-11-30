@@ -138,6 +138,11 @@ object Thinker {
             persistStatePreservingTurnInFlight(root, state, baselineState)
             return
         }
+        // The prompt states the available ceiling (ChatStyle.chatDirective), so the request must
+        // use the same number. A diary thought used to be capped at 220 tokens while the directive
+        // promised the Commander's whole allowance, and entries ended mid-sentence: the cap, not
+        // the model, decided where a thought stopped.
+        val thoughtBudget = ChatStyle.replyBudget(root, "")
         var reply: String? = null
         var successfulRouteId = ""
         var followupRequests = 0
@@ -162,11 +167,6 @@ object Thinker {
                 }
             }
             runCatching { RouteMeta.recordAutonomousAttempt(root, routeId) }
-            // The prompt states the available ceiling (ChatStyle.chatDirective), so the request
-            // must use the same number. A diary thought used to be capped at 220 tokens while the
-            // directive promised the Commander's whole allowance, and entries ended mid-sentence:
-            // the cap, not the model, decided where a thought stopped.
-            val thoughtBudget = ChatStyle.replyBudget(root, "")
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", prompt))
                 .put(JSONObject().put("role", "user").put("content",
