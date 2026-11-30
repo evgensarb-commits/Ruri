@@ -4037,4 +4037,70 @@ class AppearanceApprovalTest {
         assertTrue("the origin must be stored", change.contains("\"origin\""))
     }
 }
+
+/**
+ * Her diary thoughts were cut off mid-sentence: the prompt promised the Commander's full
+ * allowance while the request was capped at 220 tokens.
+ */
+class DiaryBudgetTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-diary-budget").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    @Test fun theThoughtRequestUsesTheCeilingThePromptStates() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        // The prompt carries ChatStyle.chatDirective, which names the ceiling. The request must
+        // use the same number or the entry is truncated at a limit she was never told about.
+        assertTrue("the ceiling must be resolved once",
+            thinker.contains("val thoughtBudget = ChatStyle.replyBudget(root, \"\")"))
+        assertTrue("and used for the reply", thinker.contains("requestModel(model, messages, root, routeId, thoughtBudget)"))
+        assertTrue("and for a tool follow-up", thinker.contains("maxTokens = thoughtBudget"))
+        assertFalse("the old diary cap must be gone",
+            thinker.contains("if (initiative) 400 else 220"))
+    }
+
+    @Test fun theDirectiveAndTheRequestCannotDiverge() {
+        val dir = root()
+        try {
+            val promised = ChatStyle.replyBudget(dir, "")
+            val directive = ChatStyle.chatDirective(dir, "", promised)
+            assertTrue("the prompt must name the ceiling it is given: $promised",
+                directive.contains("$promised токенов"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theCommandersSliderRaisesTheThoughtCeilingToo() {
+        val dir = root()
+        try {
+            ChatStyle.setManualTokenLimit(dir, 8000)
+            assertEquals("the thought follows the slider", 8000, ChatStyle.replyBudget(dir, ""))
+            val directive = ChatStyle.chatDirective(dir, "", 8000)
+            assertTrue(directive.contains("8000 токенов"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aLongThoughtIsStoredInFull() {
+        val dir = root()
+        try {
+            // The store itself must never trim: nothing in Diary.append may shorten the text.
+            val long = "Я думала об этом весь вечер. ".repeat(120)
+            assertTrue("fixture must be long", long.length > 3000)
+            Diary.append(dir, long, "test", null, "thought")
+            val entries = JSONObject(FileManager.read(dir, "memory/L2_diary.json")).getJSONArray("entries")
+            assertEquals(1, entries.length())
+            assertEquals("the entry must keep every character",
+                long.trim().length, entries.getJSONObject(0).optString("text").length)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theRewriteStaysBoundedButIsNotStarved() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        val budget = Regex("REWRITE_TOKENS = (\\d+)").find(thinker)?.groupValues?.get(1)?.toInt()
+        assertNotNull("the rewrite budget must be explicit", budget)
+        // It rewrites into one to three sentences: 220 was tight enough to cut a long sentence.
+        assertTrue("must fit three sentences", budget!! >= 300)
+        assertTrue("and must not invite a wall of text", budget <= 800)
+    }
+}
 }
