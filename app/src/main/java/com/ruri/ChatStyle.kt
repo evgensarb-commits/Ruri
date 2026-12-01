@@ -438,7 +438,7 @@ object ChatStyle {
         commanderText: String = "",
         maxTokens: Int = AUTO_TOKEN_CEILING
     ): String = when {
-        roleplayEnabled(root) -> roleplayDirective(maxTokens)
+        roleplayEnabled(root) -> roleplayDirective(root, maxTokens)
         else -> messengerDirective(maxTokens)
     }
 
@@ -472,8 +472,14 @@ object ChatStyle {
      * Role-play is a scene, not just a longer chat message: the visible difference must be
      * described action, not merely more words.
      */
-    internal fun roleplayDirective(maxTokens: Int = AUTO_TOKEN_CEILING): String =
+    internal fun roleplayDirective(root: File, maxTokens: Int = AUTO_TOKEN_CEILING): String =
         "РЕЖИМ РОЛЕВОЙ ИГРЫ ВКЛЮЧЁН. Это сцена, а не переписка.\n" +
+            // The numbers are ambient, not material. She used to narrate her own state instead of
+            // describing what the bodies are doing, which is what produced sighs with no action.
+            "ТВОИ ЭМОЦИИ — ВНУТРЕННЕЕ. Числа в контексте задают, ЧТО ты делаешь и как резко, " +
+            "а не то, что ты описываешь. Не пересказывай состояние словами: «накрыло», " +
+            "«дрожу от желания» — это не сцена. Описывай действие и тело.\n" +
+            SceneRules.directive(root) +
             "КАК ПИСАТЬ. Каждый твой ответ — это действие плюс речь:\n" +
             "- Сначала опиши, что ты ДЕЛАЕШЬ и как выглядит сцена, в звёздочках: " +
             "*она откладывает телефон и садится рядом, подтянув колени* — конкретные движения, " +

@@ -634,8 +634,11 @@ object ChatEngine {
         if (!commanderMessageId.isNullOrBlank() && targetPosition < 0) {
             throw IllegalStateException("Сообщение Командира не найдено в L0; оно осталось в очереди")
         }
+        // A scene runs longer than a chat: six messages is roughly two exchanges, which is not
+        // enough to hold positions, tempo and what has already happened.
+        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 14 else 6
         val history = (if (targetPosition >= 0) newestFirstHistory.drop(targetPosition) else newestFirstHistory)
-            .take(6).reversed()
+            .take(historyWindow).reversed()
         if (history.isEmpty() || history.last().optString("role") != "user") {
             throw IllegalStateException("Не найдено последнее сообщение командира")
         }
@@ -653,11 +656,15 @@ object ChatEngine {
                     recalled))
         }
         val assistantHistoryCount = history.count { it.optString("role") == "assistant" }
+        // In a scene the leading starred block IS the pose. Stripping it from older replies — which
+        // is right in ordinary chat, where the gesture is only noise — deleted the body positions
+        // she needed to stay continuous, and she drifted within two replies.
+        val keepSceneOpenings = ChatStyle.roleplayEnabled(root)
         var assistantHistoryIndex = 0
         history.forEach { item ->
             val providerMessage = JSONObject(item.toString())
             providerMessage.remove("_ruri_event_id")
-            if (providerMessage.optString("role") == "assistant") {
+            if (providerMessage.optString("role") == "assistant" && !keepSceneOpenings) {
                 providerMessage.put("content", StyleGuard.stripOlderOpening(
                     "ruri", assistantHistoryIndex, assistantHistoryCount, providerMessage.optString("content")
                 ))

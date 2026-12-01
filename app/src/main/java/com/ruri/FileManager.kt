@@ -160,6 +160,11 @@ object FileManager {
             write(root, "core/appearance.json", AppearanceSeed.content())
         }
 
+        // Scene writing rules. `put` covers a missing file; the blank check covers an empty one.
+        // A file with any real content is the Commander's, so it is never overwritten.
+        put(root, SceneRules.PATH, SceneRules.seed())
+        if (read(root, SceneRules.PATH).isBlank()) write(root, SceneRules.PATH, SceneRules.seed())
+
         put(root, CONFIG_PATH, """
             {
               "models": [

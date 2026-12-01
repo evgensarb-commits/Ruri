@@ -382,6 +382,17 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
       </div>
 
       <div class="card">
+        <span class="card-label">Правила сцен (РП)</span>
+        <p class="hint">Как пишется эротическая сцена — отдельно от характера. Здесь правила и, главное, <b>эталоны</b>: куски текста, по которым Рури цепляется лучше, чем по любым описаниям. Вставь свои 2–3 отрывка, которые тебе нравятся — форма копируется с образца, а не с прилагательных. Формат: JSON, поля <code>forbidden</code>, <code>required</code>, <code>continuity</code>, <code>vocabulary</code>, <code>length</code>, <code>examples</code>. Работает только при включённом РП.</p>
+        <textarea id="sceneRules" rows="14" spellcheck="false" placeholder="{ ... }"></textarea>
+        <div class="row-actions">
+          <button class="btn" id="saveSceneRules" type="button">Сохранить</button>
+          <button class="btn ghost" id="reloadSceneRules" type="button">Вернуть как было</button>
+        </div>
+        <div class="inline-status" id="sceneRulesStatus"></div>
+      </div>
+
+      <div class="card">
         <span class="card-label">Внешность на одобрении</span>
         <p class="hint">Рури не меняет свою внешность сама. Если из разговора или собственной мысли следует, что она выглядит иначе, она предлагает изменение — и оно ждёт здесь. Одобренное становится её настоящей внешностью и записывается в историю; отклонённое остаётся в памяти как отказ, и повторно она его не предложит.</p>
         <div id="appearanceProposals"><div class="placeholder">Проверяю…</div></div>
@@ -1797,6 +1808,40 @@ function decideAppearance(action, id){
   loadCharacter();
 }
 
+/* The scene-writing rules. Kept as raw JSON because the examples are free text the Commander
+   pastes himself; a field-by-field form would fight him over paragraphs. */
+function loadSceneRules(){
+  var box = $('sceneRules');
+  if(!box) return;
+  var raw = readText('core/scene_rules.json');
+  var parsed = parseJson(raw, null);
+  if(parsed && typeof parsed === 'object') box.value = JSON.stringify(parsed, null, 2);
+  else box.value = raw || '';
+}
+
+function saveSceneRules(){
+  var box = $('sceneRules');
+  if(!box) return;
+  var text = String(box.value || '').trim();
+  if(!text){ setStatus('sceneRulesStatus', 'Пусто — сохранять нечего.', 'bad'); return; }
+  var parsed = parseJson(text, null);
+  if(!parsed || typeof parsed !== 'object' || isArray(parsed)){
+    setStatus('sceneRulesStatus', 'Это не JSON-объект. Проверь кавычки и запятые.', 'bad');
+    return;
+  }
+  if(!isArray(parsed.examples)) parsed.examples = [];
+  if(!parsed.examples.length){
+    setStatus('sceneRulesStatus', 'Сохранено, но эталонов нет. Без примеров правила работают слабее — вставь 2–3 отрывка.', 'warn');
+  }
+  var result = call('write', ['core/scene_rules.json', JSON.stringify(parsed, null, 2)], 'ERROR');
+  if(isErr(result)){ setStatus('sceneRulesStatus', errText(result), 'bad'); return; }
+  if(!parsed.examples || !parsed.examples.length){
+    setStatus('sceneRulesStatus', 'Правила сохранены. Эталонов пока нет.', 'warn');
+  } else {
+    setStatus('sceneRulesStatus', 'Сохранено. Эталонов: ' + parsed.examples.length + '.', 'good');
+  }
+}
+
 function saveCharacter(){
   var nameNode = $('charName');
   var styleNode = $('charStyle');
@@ -2236,6 +2281,7 @@ function allowBackground(){
 
 function refreshSettings(){
   loadConnection();
+  loadSceneRules();
   loadAppearanceProposals();
   loadModelVariant();
   loadRouterai();
@@ -2395,6 +2441,11 @@ function bindEvents(){
   var styleBtn = $('styleToggle');
   if(styleBtn) styleBtn.addEventListener('click', toggleStyle);
   refreshStyleToggle();
+
+  var sceneSave = $('saveSceneRules');
+  if(sceneSave) sceneSave.addEventListener('click', saveSceneRules);
+  var sceneReload = $('reloadSceneRules');
+  if(sceneReload) sceneReload.addEventListener('click', loadSceneRules);
 
   var proposalsBox = $('appearanceProposals');
   if(proposalsBox) proposalsBox.addEventListener('click', function(event){
