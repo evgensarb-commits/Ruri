@@ -40,7 +40,7 @@ object ChatEngine {
     /** Total characters of document text handed over in one turn (~30 pages of prose). */
     private const val MAX_AUTO_CHARS = 120_000
 
-    @Volatile private var lastFinalMessageId: String? = null
+    private val lastFinalMessageId = ThreadLocal<String?>()
     private val responseLock = Any()
 
     internal class ModelRequestFailure(
@@ -50,7 +50,7 @@ object ChatEngine {
     ) : IllegalStateException(message)
 
     fun respond(root: File, commanderMessageId: String? = null, batteryPercent: Int = 50): String = synchronized(responseLock) {
-        lastFinalMessageId = null
+        lastFinalMessageId.remove()
         var queueHead = CommanderReplyQueue.firstPending(root)
         while (queueHead != null) {
             val headId = queueHead.optString("message_id")
@@ -104,7 +104,7 @@ object ChatEngine {
             // The life worker and autonomous Thinker may run before this reply is persisted.
             updateLastSeenCommander(root, targetId)
             findSavedReply(root, targetId)?.let { (id, text) ->
-                lastFinalMessageId = id
+                lastFinalMessageId.set(id)
                 CommanderReplyQueue.markAnswered(root, targetId, id)
                 updateLastSeenCommander(root, targetId)
                 OfflineQueue.clear(root)
@@ -264,7 +264,7 @@ object ChatEngine {
         val savedId = appendFinalReply(root, reply, emotion, null, Route.modelLabel(root), commanderMessageId)
         runCatching { BackupPolicy.checkpointState(root) }
         runCatching { OfflineQueue.clear(root) }
-        lastFinalMessageId = savedId
+        lastFinalMessageId.set(savedId)
         return reply
     }
 
@@ -806,6 +806,33 @@ object ChatEngine {
             ?.optLong("ts", 0L) ?: 0L
 
     /**
+     * Idempotently persists a submitted Commander message before queuing its reply.
+     * Keeping this in one native operation removes the WebView's append-then-preflight race.
+     */
+    internal fun ensureCommanderMessage(root: File, submitted: JSONObject): JSONObject {
+        val event = SecretRedactor.redactEvent(submitted)
+        val messageId = event.optString("id")
+        require(messageId.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid Commander message id" }
+        require(event.optString("type") == "message" && event.optString("who") == "commander") {
+            "Only Commander messages can be submitted"
+        }
+        require(event.optString("text").isNotBlank()) { "Message text is empty" }
+
+        val existing = findEventById(root, messageId)
+        if (existing != null) {
+            require(existing.optString("type") == "message" &&
+                existing.optString("who") == "commander" &&
+                existing.optString("text") == event.optString("text")) {
+                "Message id already belongs to a different L0 event"
+            }
+            return existing
+        }
+        return JSONObject(FileManager.appendEvent(root, event)).also { saved ->
+            check(saved.optString("id") == messageId) { "L0 did not preserve the submitted message id" }
+        }
+    }
+
+    /**
      * Is this id really a Commander message?
      *
      * This is the preflight that produced "Commander message not found in L0". It scanned a fixed
@@ -862,7 +889,7 @@ object ChatEngine {
     /** A real turn never lasts this long; beyond it the flag is debris from a killed process. */
     private const val TURN_IN_FLIGHT_TTL_MS = 10L * 60L * 1000L
 
-    internal fun lastSavedReplyId(): String? = lastFinalMessageId
+    internal fun lastSavedReplyId(): String? = lastFinalMessageId.get()
 
     /**
      * Finds one event by id by scanning the journal tail, newest first.
