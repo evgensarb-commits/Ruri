@@ -319,7 +319,7 @@ object Thinker {
         }
         if (initiative && effective != "write") {
             val body = safeReply.ifBlank { cleanedReply }
-            Diary.append(root, body, reason, emotion, "thought", bypassCadence = notificationWake)
+            Diary.append(root, body, reason, emotion, "thought", bypassCadence = initiative || notificationWake)
             if (effective == "veto") appendEvent(root, "initiative_vetoed",
                 JSONObject().put("reason", decision.ifBlank { "veto_without_reason" }))
             state.put("last_thought", now)
@@ -337,7 +337,7 @@ object Thinker {
             )
             runCatching {
                 if (!Diary.isDuplicate(root, safeReply, "thought")) {
-                    Diary.append(root, safeReply, reason, emotion, "thought", listOf(messageId), bypassCadence = notificationWake)
+                    Diary.append(root, safeReply, reason, emotion, "thought", listOf(messageId), bypassCadence = initiative || notificationWake)
                 }
             }
             messageId
@@ -481,8 +481,8 @@ object Thinker {
             require(baseUrl.startsWith("https://", ignoreCase = true)) { "Provider endpoint must use HTTPS" }
             connection = (URL(baseUrl + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 18000
-                readTimeout = 35000
+                connectTimeout = Transport.CONNECT_TIMEOUT_MS
+                readTimeout = Transport.READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")
