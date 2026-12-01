@@ -803,6 +803,46 @@ class MainActivity : AppCompatActivity() {
         fun readLastEvents(filter: String, limit: Int): String =
             FileManager.readLastEvents(filesDir, filter, limit).toString()
 
+        /**
+         * One bridge crossing for the visible chat: bounded L0 tail, tombstones and receipts.
+         * Mark all visible Ruri messages read in a single receipts write, never one JNI call and
+         * one JSON rewrite per bubble.
+         */
+        @JavascriptInterface
+        fun readChatSnapshot(): String {
+            return try {
+                val items = FileManager.readLastEvents(filesDir, "message", 100)
+                val deleted = Tombstone.ids(filesDir)
+                val receipts = JSONObject(Receipts.export(filesDir))
+                val visible = JSONArray()
+                val toMarkRead = ArrayList<String>()
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val event = item.optJSONObject("event") ?: continue
+                    val id = event.optString("id").ifBlank { item.optString("id") }
+                    if (id.isNotBlank() && id in deleted) continue
+                    visible.put(item)
+                    if (event.optString("who") == "ruri" && id.isNotBlank() &&
+                        !receipts.optJSONObject(id).optBoolean("read_by_commander", false)) {
+                        toMarkRead.add(id)
+                    }
+                }
+                if (toMarkRead.isNotEmpty()) {
+                    Receipts.readByCommanderMany(filesDir, toMarkRead)
+                    val now = System.currentTimeMillis()
+                    for (id in toMarkRead) {
+                        val receipt = receipts.optJSONObject(id) ?: JSONObject()
+                        receipt.put("read_by_commander", true).put("updated_at", now)
+                        receipts.put(id, receipt)
+                    }
+                }
+                JSONObject().put("events", visible).put("receipts", receipts).toString()
+            } catch (e: Exception) {
+                android.util.Log.e("Ruri", "Chat snapshot failed", e)
+                JSONObject().put("events", JSONArray()).put("receipts", JSONObject()).toString()
+            }
+        }
+
         @JavascriptInterface
         fun readLastLines(path: String, limit: Int): String =
             JSONArray(FileManager.readLastLines(filesDir, path, maxLines = limit.coerceIn(1, 1000))).toString()
