@@ -1308,7 +1308,7 @@ object ChatEngine {
         val saved = JSONObject(FileManager.appendEvent(root, event))
         val savedId = saved.optString("id").ifBlank { id }
         Receipts.delivered(root, savedId)
-        lastFinalMessageId = savedId
+        lastFinalMessageId.set(savedId)
         val lastCmd = if (!commanderMessageId.isNullOrBlank()) {
             FileManager.readLastLines(root, "memory/L0_raw.jsonl", maxLines = 2000)
                 .asReversed().asSequence().mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
