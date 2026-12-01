@@ -69,6 +69,36 @@ class AutonomousDriftTest : EmotionEngineTestBase() {
     }
 }
 
+class EmotionTickCoalescingTest : EmotionEngineTestBase() {
+    @Test fun frequentWorkerWakesDoNotRewriteOrDriftEmotions() {
+        val now = System.currentTimeMillis()
+        val state = JSONObject(FileManager.read(root, "memory/emotions.json"))
+            .put("updated_at", now - 1_000L)
+            .put("last_tick_at", now - 1_000L)
+        FileManager.write(root, "memory/emotions.json", state.toString())
+
+        EmotionEngine.tick(root, now, now - EMOTION_TEST_HOUR_MS, now)
+
+        val after = JSONObject(FileManager.read(root, "memory/emotions.json"))
+        assertEquals(now - 1_000L, after.getLong("last_tick_at"))
+        assertEquals(20.0, after.getJSONObject("values").getDouble("boredom"), 0.0)
+    }
+
+    @Test fun accumulatedDriftIsAppliedOnceFiveMinutesHaveElapsed() {
+        val now = System.currentTimeMillis()
+        val tickAt = now - EmotionEngine.MIN_TICK_INTERVAL_MS
+        val state = JSONObject(FileManager.read(root, "memory/emotions.json"))
+            .put("updated_at", tickAt)
+            .put("last_tick_at", tickAt)
+        FileManager.write(root, "memory/emotions.json", state.toString())
+
+        EmotionEngine.tick(root, now, tickAt, now)
+
+        assertTrue(EmotionEngine.readValues(root).getDouble("boredom") > 20.0)
+        assertEquals(now, JSONObject(FileManager.read(root, "memory/emotions.json")).getLong("last_tick_at"))
+    }
+}
+
 class EmotionLineStripTest : EmotionEngineTestBase() {
     @Test fun serviceLineIsRemovedFromVisibleReply() {
         val raw = "Я немного задумалась.\nEMOTION_DELTA: {\"joy\":-10,\"anger\":15}"
