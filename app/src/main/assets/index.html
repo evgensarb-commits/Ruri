@@ -2602,7 +2602,8 @@ function init(){
   updateSendState();
   refreshChat(true, true);
   refreshQueue();
-  refreshSettings();
+  // Settings contain backups, documents and diagnostics. Load them only when the Commander
+  // opens Settings; doing all of that synchronously during chat startup made first paint stall.
   window.startOnboarding();
   var ticks = 0;
   setInterval(function(){
