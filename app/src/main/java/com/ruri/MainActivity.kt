@@ -823,7 +823,7 @@ class MainActivity : AppCompatActivity() {
                     if (id.isNotBlank() && id in deleted) continue
                     visible.put(item)
                     if (event.optString("who") == "ruri" && id.isNotBlank() &&
-                        !receipts.optJSONObject(id).optBoolean("read_by_commander", false)) {
+                        receipts.optJSONObject(id)?.optBoolean("read_by_commander", false) != true) {
                         toMarkRead.add(id)
                     }
                 }
