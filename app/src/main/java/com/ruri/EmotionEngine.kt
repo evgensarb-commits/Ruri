@@ -411,7 +411,15 @@ object EmotionEngine {
         val d = drift(root)
         sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
-        sb.append("Эмоции влияют на тон и выбор слов, а НЕ требуют обязательной ремарки-жеста в начале сообщения. Злость+грусть→суше/короче; скука и тоска и нежность→чаще инициируй; интерес→исследуй; усталость→короче/реже.\n")
+        // The "no mandatory gesture" rule below is right for chat and wrong for a scene, where the
+        // gesture is the content. Say which mode is in force instead of leaving the two to fight.
+        sb.append("Эмоции влияют на тон и выбор слов. Злость+грусть→суше/короче; скука и тоска и нежность→чаще инициируй; интерес→исследуй; усталость→короче/реже.\n")
+        if (ChatStyle.roleplayEnabled(root)) {
+            sb.append("СЕЙЧАС ИДЁТ СЦЕНА: числа выше — внутренние. Они задают, что ты делаешь и " +
+                "насколько резко, но описывать надо действие и тело, а не собственное состояние.\n")
+        } else {
+            sb.append("Это обычная переписка: обязательной ремарки-жеста в начале сообщения не нужно.\n")
+        }
         sb.append("В конце ответа отдельной строкой можешь добавить EMOTION_DELTA: {\"joy\":-10,\"anger\":15} (знаковые целые, каналы выше). Строка не показывается командиру.\n")
         return sb.toString()
     }

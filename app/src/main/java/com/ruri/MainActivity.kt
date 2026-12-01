@@ -35,7 +35,11 @@ class MainActivity : AppCompatActivity() {
     private val importFileRequestCode = 2002
 
     /** Files she may rewrite about herself. Episodic memory is deliberately absent. */
-    private val selfDescribingPaths = setOf("core/character.json", "core/appearance.json")
+    // Files the Commander edits about her from the interface. The scene rules belong here: the
+    // examples are his taste, and taste cannot be shipped in an APK.
+    private val selfDescribingPaths = setOf(
+        "core/character.json", "core/appearance.json", SceneRules.PATH
+    )
 
     /** Foreground retry timer. Nothing is retried while the screen is off (see onPause). */
     private val autoRetry = Runnable { attemptPendingTurn() }

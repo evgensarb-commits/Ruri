@@ -1717,7 +1717,8 @@ class ReplyLengthAndStyleTest {
     @Test fun roleplayDemandsActionNotJustLongerProse() {
         // The old directive only permitted motion, so the model answered in long chat prose and
         // the mode looked broken.
-        val directive = ChatStyle.roleplayDirective()
+        val dir = root()
+        val directive = ChatStyle.roleplayDirective(dir)
         assertTrue("must require described action", directive.contains("ДЕЛАЕШЬ"))
         assertTrue("must name the asterisk convention", directive.contains("звёздочк"))
         assertTrue("must forbid dialogue-only replies", directive.contains("без действий"))
@@ -4101,6 +4102,150 @@ class DiaryBudgetTest {
         // It rewrites into one to three sentences: 220 was tight enough to cut a long sentence.
         assertTrue("must fit three sentences", budget!! >= 300)
         assertTrue("and must not invite a wall of text", budget <= 800)
+    }
+}
+
+/**
+ * How a scene is written: anatomy instead of metaphor, action instead of narrated feeling, and
+ * body positions that survive from one reply to the next.
+ */
+class SceneWritingTest {
+    private fun root(roleplay: Boolean = true): java.io.File =
+        Files.createTempDirectory("ruri-scene").toFile().also {
+            FileManager.init(it)
+            EmotionEngine.ensure(it)
+            ChatStyle.setRoleplay(it, roleplay)
+        }
+
+    private fun asObject(text: String): JSONObject = JSONObject(text.substring(text.indexOf('{')))
+
+    @Test fun theRulesReachThePromptOnlyInRoleplay() {
+        val on = root(roleplay = true)
+        val off = root(roleplay = false)
+        try {
+            val scene = ChatStyle.chatDirective(on, "привет", 4096)
+            assertTrue("the rules must be present", scene.contains("КАК ПИШЕТСЯ СЦЕНА"))
+            assertTrue("and the required anatomy", scene.contains("Поза ОБОИХ в каждой реплике"))
+            assertTrue("and the crude vocabulary allowance",
+                scene.contains("Грубая лексика прямыми словами разрешена"))
+            assertTrue("and the reference passages", scene.contains("ЭТАЛОНЫ"))
+
+            val chat = ChatStyle.chatDirective(off, "привет", 4096)
+            assertFalse("ordinary chat must not carry scene rules", chat.contains("КАК ПИШЕТСЯ СЦЕНА"))
+            assertFalse("nor the crude vocabulary rule", chat.contains("Грубая лексика"))
+        } finally { on.deleteRecursively(); off.deleteRecursively() }
+    }
+
+    @Test fun theForbiddenListNamesTheRealFailures() {
+        val dir = root()
+        try {
+            val scene = ChatStyle.roleplayDirective(dir, 4096)
+            // The three things that actually went wrong, named explicitly.
+            assertTrue("metaphor instead of anatomy", scene.contains("волна удовольствия"))
+            assertTrue("abstract sighs", scene.contains("вздохи"))
+            assertTrue("narrated state instead of action", scene.contains("Эмоции в контексте"))
+            assertTrue("beauty writing that washes out detail", scene.contains("вымывает конкретику"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theStateIsInternalNotMaterial() {
+        val dir = root()
+        try {
+            val scene = ChatStyle.roleplayDirective(dir, 4096)
+            assertTrue("the numbers must be framed as internal",
+                scene.contains("ТВОИ ЭМОЦИИ — ВНУТРЕННЕЕ"))
+            assertTrue("and explicitly not to be narrated",
+                scene.contains("Не пересказывай состояние словами"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun continuityIsRequiredExplicitly() {
+        val dir = root()
+        try {
+            val scene = ChatStyle.roleplayDirective(dir, 4096)
+            assertTrue("positions must be restated", scene.contains("Начинай каждую реплику с текущего положения тел"))
+            assertTrue("and a change must be described", scene.contains("нельзя молча менять"))
+            assertTrue("and the Commander's correction wins", scene.contains("принимай её как истину"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun herOwnPosesAreNoLongerStrippedInAScene() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        // The starred block is the pose in a scene. Removing it from older replies erased exactly
+        // what continuity depends on.
+        assertTrue("the strip must be conditional",
+            engine.contains("&& !keepSceneOpenings"))
+        assertTrue("and driven by the mode",
+            engine.contains("val keepSceneOpenings = ChatStyle.roleplayEnabled(root)"))
+    }
+
+    @Test fun aSceneGetsALongerVerbatimWindow() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertTrue("the window must grow for a scene",
+            engine.contains("if (ChatStyle.roleplayEnabled(root)) 14 else 6"))
+    }
+
+    @Test fun theEmotionNoteYieldsToTheScene() {
+        val on = root(roleplay = true)
+        val off = root(roleplay = false)
+        try {
+            val scene = EmotionEngine.promptSection(on)
+            assertTrue("in a scene the numbers are internal",
+                scene.contains("СЕЙЧАС ИДЁТ СЦЕНА"))
+            assertFalse("and the gesture ban must not fight the scene",
+                scene.contains("обязательной ремарки-жеста"))
+
+            val chat = EmotionEngine.promptSection(off)
+            assertTrue("in chat the gesture stays optional, as before",
+                chat.contains("обязательной ремарки-жеста"))
+        } finally { on.deleteRecursively(); off.deleteRecursively() }
+    }
+
+    @Test fun theFileIsSeededAndThenLeftAlone() {
+        val dir = Files.createTempDirectory("ruri-scene-seed").toFile()
+        try {
+            FileManager.init(dir)
+            val seeded = FileManager.read(dir, "core/scene_rules.json")
+            assertTrue("the file must exist after init", seeded.contains("КАК ПИШЕТСЯ") || seeded.contains("forbidden"))
+            // The examples are the Commander's, so his edit must survive the next launch.
+            val mine = JSONObject(seeded).put("examples", JSONArray().put("мой собственный эталон"))
+            FileManager.write(dir, "core/scene_rules.json", mine.toString())
+            FileManager.init(dir)
+            assertTrue("a Commander's edit must never be overwritten",
+                FileManager.read(dir, "core/scene_rules.json").contains("мой собственный эталон"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anEmptyRulesFileIsRefilled() {
+        val dir = Files.createTempDirectory("ruri-scene-blank").toFile()
+        try {
+            FileManager.init(dir)
+            FileManager.write(dir, "core/scene_rules.json", "")
+            FileManager.init(dir)
+            assertTrue("a blank file must be reseeded, not left dead",
+                FileManager.read(dir, "core/scene_rules.json").isNotBlank())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theCommanderCanEditTheRules() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        assertTrue("the file must be writable from the interface",
+            activity.contains("SceneRules.PATH"))
+        val html = RepoSources.text("app/src/main/assets/index.html")
+        assertTrue("with a field to edit it", html.contains("id=\"sceneRules\""))
+        assertTrue("a save control", html.contains("id=\"saveSceneRules\""))
+        assertTrue("and a reload", html.contains("id=\"reloadSceneRules\""))
+    }
+
+    @Test fun theSeedCarriesReferencePassages() {
+        val seed = SceneRules.seed()
+        val examples = asObject(seed).optJSONArray("examples")
+        // Rules without samples read as a wish; she said so herself.
+        assertNotNull("the seed must carry examples", examples)
+        assertTrue("at least two", examples!!.length() >= 2)
+        val joined = (0 until examples.length()).joinToString(" ") { examples.optString(it) }
+        assertTrue("a sample must show a position", joined.contains("колени разведены") || joined.contains("бёдра"))
+        assertTrue("and must not be a metaphor", !joined.contains("волна удовольствия"))
     }
 }
 }
