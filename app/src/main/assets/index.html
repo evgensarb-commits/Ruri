@@ -886,10 +886,9 @@ function expirePending(key){
   delete chatState.pending[key];
   pushError({
     kind: 'timeout',
-    message: 'Рури не ответила за 90 секунд.',
-    explanation: 'Приложение повторит попытку автоматически.',
-    retryable: true,
-    nextAt: nextRetryAt()
+    message: 'Ответ не пришёл за 4 минуты после начала обработки.',
+    explanation: 'Сообщение уже сохранено в L0. Не отправляй его повторно: поздний ответ ещё может прийти. При необходимости нажми «Повторить».',
+    retryable: false
   });
   renderChat(false, true);
   refreshQueue();
@@ -908,31 +907,30 @@ function containsReply(text){
 /* ---------- отправка ---------- */
 function submitMessage(text){
   var id = 'm' + Date.now() + Math.random().toString(36).slice(2, 10);
+  var callbackId = 'cb' + Date.now() + Math.random().toString(36).slice(2, 10);
   var payload = JSON.stringify({ type: 'message', who: 'commander', text: text, id: id });
-  var saved = call('appendEvent', [payload], 'ERROR: мост Ruri недоступен');
-  if(isErr(saved)){
-    var input = $('input');
-    if(input && !input.value){ input.value = text; resizeInput(); updateSendState(); }
-    pushError({ message: errText(saved), explanation: 'Сообщение не сохранено. Попробуй отправить его ещё раз.', retryable: false });
-    renderChat(false, true);
-    return;
-  }
 
+  // Register the pending turn before crossing the native bridge: a fast cached reply must
+  // never arrive before the callback id exists in chatState.pending.
+  chatState.pending[callbackId] = { messageId: id, timer: null };
   chatState.events.push({ id: id, who: 'commander', text: text, ts: Date.now() });
   renderChat(false, true);
 
-  var callbackId = 'cb' + Date.now() + Math.random().toString(36).slice(2, 10);
-  var started = call('completeChat', [callbackId, id], 'ERROR: мост Ruri недоступен');
+  // Native code persists this exact event and queues its reply in one idempotent operation.
+  var started = call('submitCommanderMessage', [callbackId, payload], 'ERROR: мост Ruri недоступен');
   if(isErr(started)){
-    pushError({ message: errText(started), explanation: 'Ответ не запущен. Попробуй отправить сообщение снова.', retryable: false });
+    clearPending(callbackId);
+    for(var i = chatState.events.length - 1; i >= 0; i--){
+      if(chatState.events[i].id === id){ chatState.events.splice(i, 1); break; }
+    }
+    var input = $('input');
+    if(input && !input.value){ input.value = text; resizeInput(); updateSendState(); }
+    pushError({ message: errText(started), explanation: 'Сообщение не сохранено или не принято. Попробуй отправить его ещё раз.', retryable: false });
     renderChat(false, true);
     refreshQueue();
     return;
   }
 
-  var entry = { messageId: id, timer: null };
-  entry.timer = setTimeout(function(){ expirePending(callbackId); }, 90000);
-  chatState.pending[callbackId] = entry;
   refreshChat(false, true);
   refreshQueue();
 }
@@ -1059,6 +1057,14 @@ function selectMessage(node){
 }
 
 /* ---------- колбэки native ---------- */
+window.onNativeChatStarted = function(callbackId){
+  var key = String(callbackId || '');
+  var entry = chatState.pending[key];
+  if(!entry || entry.timer) return;
+  // The timer starts only after the serial native executor reaches this turn, not while it
+  // waits behind an earlier message.
+  entry.timer = setTimeout(function(){ expirePending(key); }, 240000);
+};
 window.onNativeChatResult = function(callbackId, reply, error){
   var key = String(callbackId || '');
   clearPending(key);
@@ -2196,10 +2202,8 @@ function uploadImage(file){
       // The old code called a helper that never existed in this page, so attaching an image threw
       // ReferenceError every time and the description was never stored — the turn never started.
       var payload = JSON.stringify({ type: 'message', who: 'commander', text: text, id: id });
-      var saved = call('appendEvent', [payload], 'ERROR');
-      if(isErr(saved)){ alert('Изображение не сохранено: ' + errText(saved)); return; }
-      var sent = call('completeChat', ['auto', id], 'ERROR');
-      if(isErr(sent)) alert(errText(sent));
+      var sent = call('submitCommanderMessage', ['auto', payload], 'ERROR');
+      if(isErr(sent)){ alert('Изображение не отправлено: ' + errText(sent)); return; }
       refreshChat(false, true);
     }catch(error){
       alert('Ошибка изображения: ' + String(error && error.message ? error.message : error));
