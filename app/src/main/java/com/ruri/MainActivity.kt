@@ -710,39 +710,77 @@ class MainActivity : AppCompatActivity() {
             if (!ChatEngine.isCommanderMessage(filesDir, commanderMessageId)) {
                 return "ERROR: Commander message not found in L0"
             }
-            chatExecutor.execute {
-                runCatching { CommanderReplyQueue.enqueue(filesDir, commanderMessageId) }
-                val battery = BatteryLevel.get(this@MainActivity)
-                val outcome = runCatching { ChatEngine.respond(filesDir, commanderMessageId, battery) }
-                outcome.onSuccess { reply ->
-                    val messageId = ChatEngine.lastSavedReplyId()
-                    mainHandler.post {
-                        if (!activityResumed && !messageId.isNullOrBlank()) {
-                            Notifier.thought(this@MainActivity, reply, messageId)
-                        }
-                        if (::web.isInitialized) web.evaluateJavascript(
-                            "window.onNativeChatResult && window.onNativeChatResult(" +
-                                JSONObject.quote(callbackId) + "," + JSONObject.quote(reply) + ",null)", null
-                        )
-                    }
-                }
-                outcome.onFailure { error ->
-                    val failure = error as? ChatEngine.ModelRequestFailure
-                    val kind = failure?.failureKind ?: "unexpected"
-                    scheduleRetryIfNeeded(kind)
-                    mainHandler.post {
-                        if (::web.isInitialized) web.evaluateJavascript(
-                            "window.onNativeChatError && window.onNativeChatError(" +
-                                JSONObject.quote(callbackId) + "," + errorPayload(kind, error.message.orEmpty()) + ")",
-                            null
-                        )
-                    }
-                }
-                mainHandler.post { pushQueueState() }
-            }
-            return "OK"
+            return dispatchChatTurn(callbackId, commanderMessageId)
         }
 
+        /**
+         * Single entry point for a WebView send: persist-or-confirm the L0 event, enqueue it,
+         * then start the reply. A retry with the same id is idempotent and cannot create a
+         * duplicate Commander event.
+         */
+        @JavascriptInterface
+        fun submitCommanderMessage(callbackId: String, eventJson: String): String {
+            if (!callbackId.matches(Regex("[A-Za-z0-9_-]{1,80}"))) return "ERROR: invalid callback"
+            return try {
+                val submitted = JSONObject(eventJson)
+                val saved = ChatEngine.ensureCommanderMessage(filesDir, submitted)
+                val messageId = saved.optString("id")
+                runCatching { CommanderReplyQueue.enqueue(filesDir, messageId) }
+                runCatching { Receipts.delivered(filesDir, messageId) }
+                runCatching { OfflineQueue.markPending(filesDir, messageId) }
+                mainHandler.post { pushQueueState() }
+                dispatchChatTurn(callbackId, messageId)
+            } catch (e: Exception) {
+                "ERROR: " + (e.message ?: "message submission failed")
+            }
+        }
+
+        /** Serialise provider turns, but start the UI watchdog only when this turn reaches the worker. */
+        private fun dispatchChatTurn(callbackId: String, commanderMessageId: String): String {
+            return try {
+                chatExecutor.execute {
+                    mainHandler.post {
+                        if (::web.isInitialized) web.evaluateJavascript(
+                            "window.onNativeChatStarted && window.onNativeChatStarted(" +
+                                JSONObject.quote(callbackId) + ")", null
+                        )
+                    }
+                    runCatching { CommanderReplyQueue.enqueue(filesDir, commanderMessageId) }
+                    val battery = BatteryLevel.get(this@MainActivity)
+                    val outcome = runCatching {
+                        ChatEngine.respond(filesDir, commanderMessageId, battery)
+                    }
+                    outcome.onSuccess { reply ->
+                        val messageId = ChatEngine.lastSavedReplyId()
+                        mainHandler.post {
+                            if (!activityResumed && !messageId.isNullOrBlank()) {
+                                Notifier.thought(this@MainActivity, reply, messageId)
+                            }
+                            if (::web.isInitialized) web.evaluateJavascript(
+                                "window.onNativeChatResult && window.onNativeChatResult(" +
+                                    JSONObject.quote(callbackId) + "," + JSONObject.quote(reply) + ",null)", null
+                            )
+                        }
+                    }
+                    outcome.onFailure { error ->
+                        val failure = error as? ChatEngine.ModelRequestFailure
+                        val kind = failure?.failureKind ?: "unexpected"
+                        scheduleRetryIfNeeded(kind)
+                        mainHandler.post {
+                            if (::web.isInitialized) web.evaluateJavascript(
+                                "window.onNativeChatError && window.onNativeChatError(" +
+                                    JSONObject.quote(callbackId) + "," + errorPayload(kind, error.message.orEmpty()) + ")",
+                                null
+                            )
+                        }
+                    }
+                    mainHandler.post { pushQueueState() }
+                }
+                "OK"
+            } catch (e: Exception) {
+                "ERROR: " + (e.message ?: "chat could not be queued")
+            }
+        }
         @JavascriptInterface
         fun hasPostNotificationsPermission(): Boolean = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
