@@ -1717,7 +1717,8 @@ class ReplyLengthAndStyleTest {
     @Test fun roleplayDemandsActionNotJustLongerProse() {
         // The old directive only permitted motion, so the model answered in long chat prose and
         // the mode looked broken.
-        val directive = ChatStyle.roleplayDirective()
+        val dir = root()
+        val directive = ChatStyle.roleplayDirective(dir)
         assertTrue("must require described action", directive.contains("ДЕЛАЕШЬ"))
         assertTrue("must name the asterisk convention", directive.contains("звёздочк"))
         assertTrue("must forbid dialogue-only replies", directive.contains("без действий"))
