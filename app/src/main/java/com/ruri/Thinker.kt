@@ -129,7 +129,6 @@ object Thinker {
         }
         EmotionEngine.tick(root, now, lastSeen,
             state.optJSONObject("recent_activity")?.optLong("last_event_at", now) ?: now)
-        EmotionEngine.onCycle(root)
         val hoursQuiet = if (lastSeen == 0L) -1.0 else (now - lastSeen) / 3600000.0
 
         if (state.optBoolean("waiting_for_reply", false) &&
