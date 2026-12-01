@@ -40,6 +40,85 @@ class ReplyMessageIdTest {
     }
 }
 
+class CommanderMessageSubmissionTest {
+    @Test fun submittingTheSameCommanderIdTwiceCreatesOnlyOneL0Event() {
+        val root = bTestRoot("ruri-atomic-submit")
+        try {
+            FileManager.init(root)
+            val event = JSONObject()
+                .put("id", "commander-submit-1")
+                .put("type", "message")
+                .put("who", "commander")
+                .put("text", "Проверь, что сообщение надёжно сохранено")
+            val first = ChatEngine.ensureCommanderMessage(root, event)
+            val second = ChatEngine.ensureCommanderMessage(root, JSONObject(event.toString()))
+            assertEquals(first.optString("id"), second.optString("id"))
+            assertTrue(ChatEngine.isCommanderMessage(root, "commander-submit-1"))
+            val matching = FileManager.readLastLines(root, "memory/L0_raw.jsonl", 20)
+                .map { JSONObject(it) }
+                .count { it.optString("id") == "commander-submit-1" }
+            assertEquals(1, matching)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun reusingACommanderIdForDifferentTextIsRejected() {
+        val root = bTestRoot("ruri-atomic-submit-conflict")
+        try {
+            FileManager.init(root)
+            val event = JSONObject()
+                .put("id", "commander-submit-conflict")
+                .put("type", "message")
+                .put("who", "commander")
+                .put("text", "Первый текст")
+            ChatEngine.ensureCommanderMessage(root, event)
+            val conflict = JSONObject(event.toString()).put("text", "Другой текст")
+            assertTrue(runCatching { ChatEngine.ensureCommanderMessage(root, conflict) }.isFailure)
+        } finally { root.deleteRecursively() }
+    }
+}
+
+class ReplyMessageIdThreadIsolationTest {
+    @Test fun parallelRepliesKeepTheirOwnNotificationIds() {
+        val root = bTestRoot("ruri-reply-thread-id")
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            FileManager.init(root)
+            val firstStored = java.util.concurrent.CountDownLatch(1)
+            val secondStored = java.util.concurrent.CountDownLatch(1)
+            val first = pool.submit<Pair<String, String>> {
+                val ownId = ChatEngine.appendFinalReply(root, "Ответ из первого потока")
+                firstStored.countDown()
+                check(secondStored.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                ownId to (ChatEngine.lastSavedReplyId() ?: "")
+            }
+            val second = pool.submit<String> {
+                check(firstStored.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                val ownId = ChatEngine.appendFinalReply(root, "Ответ из второго потока")
+                secondStored.countDown()
+                ownId
+            }
+            val secondId = second.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            val (firstId, firstObservedId) = first.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(firstId.isNotBlank())
+            assertTrue(secondId.isNotBlank())
+            assertEquals(firstId, firstObservedId)
+        } finally {
+            pool.shutdownNow()
+            root.deleteRecursively()
+        }
+    }
+}
+
+class TransportTimeoutTest {
+    @Test fun chatAndThinkerShareAProviderReadTimeoutLongEnoughForSlowCompletions() {
+        assertEquals(25_000, Transport.CONNECT_TIMEOUT_MS)
+        assertEquals(120_000, Transport.READ_TIMEOUT_MS)
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue(thinker.contains("connectTimeout = Transport.CONNECT_TIMEOUT_MS"))
+        assertTrue(thinker.contains("readTimeout = Transport.READ_TIMEOUT_MS"))
+    }
+}
+
 class CommanderPresenceOnMessageTest {
     @Test fun commanderActivityAdvancesQuietHoursImmediatelyBeforeReply() {
         val state = JSONObject()
