@@ -3188,12 +3188,15 @@ class AlwaysWorkingTest {
 
 /** Batch 2: two dead features, journal protection, no silent wipe. */
 class BrokenFeatureRepairTest {
-    @Test fun imageAttachmentUsesTheRealBridge() {
+    @Test fun imageAttachmentUsesTheAtomicMessageSubmissionBridge() {
         val html = RepoSources.text("app/src/main/assets/index.html")
         val fn = html.substringAfter("function uploadImage(file){").substringBefore("function ")
-        // appendLog() does not exist; calling it threw ReferenceError on every attachment.
+        // Image captions use the same persist-or-confirm L0 operation as ordinary chat messages.
         assertFalse("the phantom function must be gone", fn.contains("appendLog("))
-        assertTrue("it must write through the bridge", fn.contains("call('appendEvent'"))
+        assertTrue("the image message and callback must use the atomic bridge",
+            fn.contains("call('submitCommanderMessage'"))
+        assertFalse("the old split append/preflight path must not return",
+            fn.contains("call('appendEvent'") || fn.contains("call('completeChat'"))
         assertTrue("and report a failure instead of failing silently", fn.contains("alert("))
     }
 
