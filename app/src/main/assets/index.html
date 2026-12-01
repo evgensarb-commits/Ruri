@@ -886,7 +886,7 @@ function expirePending(key){
   delete chatState.pending[key];
   pushError({
     kind: 'timeout',
-    message: 'Ответ не пришёл за 4 минуты после начала обработки.',
+    message: 'Ответ ещё не пришёл; запрос обрабатывается дольше ожидаемого.',
     explanation: 'Сообщение уже сохранено в L0. Не отправляй его повторно: поздний ответ ещё может прийти. При необходимости нажми «Повторить».',
     retryable: false
   });
@@ -1063,7 +1063,7 @@ window.onNativeChatStarted = function(callbackId){
   if(!entry || entry.timer) return;
   // The timer starts only after the serial native executor reaches this turn, not while it
   // waits behind an earlier message.
-  entry.timer = setTimeout(function(){ expirePending(key); }, 240000);
+  entry.timer = setTimeout(function(){ expirePending(key); }, 1500000);
 };
 window.onNativeChatResult = function(callbackId, reply, error){
   var key = String(callbackId || '');
