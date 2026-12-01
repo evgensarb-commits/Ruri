@@ -634,8 +634,7 @@ var memoryState = { chip: 'L0', filter: 'all' };
 /* ======================================================================
    ЧАТ
    ====================================================================== */
-function collectChatEvents(){
-  var items = parseJson(call('readLastEvents', ['message', 100], '[]'), []);
+function collectChatEvents(items){
   var out = [];
   if(!isArray(items)) return out;
   for(var i = items.length - 1; i >= 0; i--){
@@ -647,20 +646,9 @@ function collectChatEvents(){
     text = String(text === null || text === undefined ? '' : text);
     if(!text) continue;
     var id = String(ev.id || item.id || '');
-    if(id && isDeleted(id)) continue;
     out.push({ id: id, who: who, text: text, ts: Number(ev.ts || item.ts || 0) });
   }
   return out;
-}
-
-function markReadRemote(){
-  for(var i = 0; i < chatState.events.length; i++){
-    var ev = chatState.events[i];
-    if(ev.who === 'ruri' && ev.id && !chatState.seen[ev.id]){
-      chatState.seen[ev.id] = true;
-      call('markReadByCommander', [ev.id], '');
-    }
-  }
 }
 
 function refreshStatus(){
@@ -766,9 +754,11 @@ function renderChat(animateAll, forceBottom){
 }
 
 function refreshChat(animateAll, forceBottom){
-  chatState.events = collectChatEvents();
-  markReadRemote();
-  chatState.receipts = parseJson(call('readReceipts', [], '{}'), {});
+  // One synchronous native bridge call replaces up to 100 tombstone lookups, 100 individual
+  // receipt writes and a separate receipt-file read on every chat refresh.
+  var snapshot = parseJson(call('readChatSnapshot', [], '{}'), {});
+  chatState.events = collectChatEvents(snapshot.events || []);
+  chatState.receipts = snapshot.receipts || {};
   if(!chatState.receipts || typeof chatState.receipts !== 'object') chatState.receipts = {};
   renderChat(animateAll === true, forceBottom === true);
   refreshStatus();
