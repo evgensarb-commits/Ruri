@@ -22,6 +22,29 @@ object Receipts {
         }
     }
 
+    /**
+     * Marks a batch of messages in one read/modify/write transaction. The chat used to cross
+     * the WebView bridge and rewrite receipts.json once per visible Ruri message on every refresh.
+     */
+    fun readByCommanderMany(root: File, ids: Collection<String>) {
+        val unique = ids.asSequence().filter { it.isNotBlank() }.distinct().toList()
+        if (unique.isEmpty()) return
+        synchronized(lock) {
+            val a = all(root)
+            val now = System.currentTimeMillis()
+            var changed = false
+            for (id in unique) {
+                val r = a.optJSONObject(id) ?: JSONObject()
+                if (!r.optBoolean("read_by_commander", false)) {
+                    r.put("read_by_commander", true).put("updated_at", now)
+                    a.put(id, r)
+                    changed = true
+                }
+            }
+            if (changed) FileManager.write(root, PATH, a.toString(2))
+        }
+    }
+
     fun delivered(root: File, id: String) = mark(root, id, "delivered", true)
     fun readByRuri(root: File, id: String) = mark(root, id, "read_by_ruri", true)
     fun readByCommander(root: File, id: String) = mark(root, id, "read_by_commander", true)
