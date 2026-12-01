@@ -80,6 +80,20 @@ class DiaryCadenceTest {
     }
 
     @Test
+    fun initiativeThoughtsBypassOnlyTheRoutineDiaryCadence() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        val initiativeOnlyThought = thinker.substringAfter("if (initiative && effective != \"write\") {")
+            .substringBefore("if (effective == \"veto\")")
+        assertTrue("initiative thoughts must bypass the routine cadence",
+            initiativeOnlyThought.contains("bypassCadence = initiative || notificationWake"))
+
+        val initiativeChat = thinker.substringAfter("if (publishesToChat(initiative, effective)) {")
+            .substringBefore("} else {")
+        assertTrue("initiative messages published to chat must also reach L2",
+            initiativeChat.contains("bypassCadence = initiative || notificationWake"))
+    }
+
+    @Test
     fun routineThoughtsAreStillPaced() {
         val dir = java.nio.file.Files.createTempDirectory("ruri-paced-diary").toFile()
         try {
