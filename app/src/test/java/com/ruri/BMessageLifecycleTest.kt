@@ -113,6 +113,16 @@ class DuplicateInitiativeGuardTest {
     }
 }
 
+class ResponseWatchdogStartTest {
+    @Test fun nativeStartSignalFiresOnlyAfterTheSerializedResponseLockIsAcquired() {
+        val source = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val respond = source.substringAfter("fun respond(")
+            .substringBefore("// ---------------------------------------------------------------- one turn")
+        assertTrue(respond.contains("synchronized(responseLock)"))
+        assertTrue(respond.indexOf("onStarted?.invoke()") in 0 until respond.indexOf("lastFinalMessageId.remove()"))
+    }
+}
+
 class ChatWatchdogLifecycleTest {
     @Test fun watchdogStartsOnlyAfterNativeWorkerDequeuesTurn() {
         val html = RepoSources.text("app/src/main/assets/index.html")
