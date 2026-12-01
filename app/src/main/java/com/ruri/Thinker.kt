@@ -52,6 +52,31 @@ object Thinker {
         }.take(limit).asReversed().joinToString("\n")
     }
 
+    /** Exact duplicate initiative text is suppressed for a short window, without touching L0. */
+    internal fun recentRuriMessageId(
+        root: File,
+        text: String,
+        now: Long = System.currentTimeMillis(),
+        windowMs: Long = 15L * 60L * 1000L
+    ): String? {
+        val normalized = text.lowercase(java.util.Locale.ROOT)
+            .replace(Regex("\\s+"), " ").trim()
+        if (normalized.isBlank()) return null
+        val events = FileManager.readLastLines(
+            root, "memory/L0_raw.jsonl", maxLines = 500, maxBytes = 2 * 1024 * 1024
+        )
+        for (line in events.asReversed()) {
+            val event = runCatching { JSONObject(line) }.getOrNull() ?: continue
+            if (event.optString("type") != "message" || event.optString("who") != "ruri") continue
+            val timestamp = event.optLong("ts", event.optLong("timestamp", 0L))
+            if (timestamp <= 0L || now - timestamp !in 0L..windowMs) continue
+            val previous = event.optString("text").lowercase(java.util.Locale.ROOT)
+                .replace(Regex("\\s+"), " ").trim()
+            if (previous == normalized) return event.optString("id").takeIf { it.isNotBlank() }
+        }
+        return null
+    }
+
     /**
      * Records a durable wake reason and hands execution to WorkManager.
      * Repeated reasons are coalesced in the queue; every underlying event stays in L0.
@@ -325,6 +350,30 @@ object Thinker {
             state.put("last_thought", now)
             persistStatePreservingTurnInFlight(root, state, baselineState)
             return
+        }
+
+        if (initiative) {
+            val duplicateMessageId = recentRuriMessageId(root, safeReply, now)
+            if (!duplicateMessageId.isNullOrBlank()) {
+                // A previous worker may already have published this exact initiative. Repair a
+                // missing diary copy, but do not create another chat bubble or notification.
+                runCatching {
+                    if (!Diary.isDuplicate(root, safeReply, "thought")) {
+                        Diary.append(
+                            root, safeReply, reason, emotion, "thought",
+                            listOf(duplicateMessageId), bypassCadence = true
+                        )
+                    }
+                }
+                appendEvent(root, "initiative_duplicate_suppressed", JSONObject()
+                    .put("existing_message_id", duplicateMessageId)
+                    .put("text_fingerprint", safeReply.hashCode().toString()))
+                state.put("last_thought", now)
+                state.put("mood", EmotionEngine.moodLabel(EmotionEngine.readValues(root)))
+                state.put("energy", energyFor())
+                persistStatePreservingTurnInFlight(root, state, baselineState)
+                return
+            }
         }
 
         OutcomeDigest.verifyClaims(root, safeReply)
