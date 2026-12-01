@@ -77,6 +77,56 @@ class CommanderMessageSubmissionTest {
     }
 }
 
+class DuplicateInitiativeGuardTest {
+    @Test fun exactRecentRuriInitiativeIsRecognizedButDifferentTextIsNot() {
+        val root = bTestRoot("ruri-duplicate-initiative")
+        try {
+            FileManager.init(root)
+            val now = System.currentTimeMillis()
+            FileManager.appendEvent(root, JSONObject()
+                .put("id", "ruri-initiative-1")
+                .put("type", "message")
+                .put("who", "ruri")
+                .put("text", "Тот же текст\nс пробелами")
+                .put("ts", now - 60_000L))
+            assertEquals(
+                "ruri-initiative-1",
+                Thinker.recentRuriMessageId(root, "Тот же текст с пробелами", now)
+            )
+            assertEquals(null, Thinker.recentRuriMessageId(root, "совсем другая мысль", now))
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun initiativeDuplicateWindowExpires() {
+        val root = bTestRoot("ruri-duplicate-initiative-expired")
+        try {
+            FileManager.init(root)
+            val now = System.currentTimeMillis()
+            FileManager.appendEvent(root, JSONObject()
+                .put("id", "ruri-initiative-old")
+                .put("type", "message")
+                .put("who", "ruri")
+                .put("text", "Старое сообщение")
+                .put("ts", now - 16L * 60L * 1000L))
+            assertEquals(null, Thinker.recentRuriMessageId(root, "Старое сообщение", now))
+        } finally { root.deleteRecursively() }
+    }
+}
+
+class ChatWatchdogLifecycleTest {
+    @Test fun watchdogStartsOnlyAfterNativeWorkerDequeuesTurn() {
+        val html = RepoSources.text("app/src/main/assets/index.html")
+        val submit = html.substringAfter("function submitMessage(text){")
+            .substringBefore("\nfunction sendMessage()")
+        val started = html.substringAfter("window.onNativeChatStarted = function(callbackId){")
+            .substringBefore("\nwindow.onNativeChatResult")
+        assertTrue(submit.contains("submitCommanderMessage"))
+        assertFalse(submit.contains("setTimeout"))
+        assertTrue(started.contains("setTimeout"))
+        assertTrue(started.contains("1500000"))
+    }
+}
+
 class ReplyMessageIdThreadIsolationTest {
     @Test fun parallelRepliesKeepTheirOwnNotificationIds() {
         val root = bTestRoot("ruri-reply-thread-id")
