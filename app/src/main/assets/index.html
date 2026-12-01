@@ -627,7 +627,8 @@ var chatState = {
   errors: [],
   seen: {},
   queue: {},
-  firstRender: true
+  firstRender: true,
+  renderSignature: ''
 };
 var memoryState = { chip: 'L0', filter: 'all' };
 
@@ -706,8 +707,24 @@ function renderChat(animateAll, forceBottom){
     || (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 90;
   var prevTop = feed ? feed.scrollTop : 0;
   var events = chatState.events || [];
-  var html = '';
+  var signatureParts = [];
   var i;
+  for(i = 0; i < events.length; i++){
+    var sigEvent = events[i];
+    var sigReceipt = sigEvent.who !== 'ruri' && sigEvent.id ? (chatState.receipts[sigEvent.id] || {}) : {};
+    signatureParts.push([sigEvent.id, sigEvent.who, sigEvent.ts, sigEvent.text,
+      sigReceipt.delivered === true, sigReceipt.read_by_ruri === true]);
+  }
+  var signature = JSON.stringify([signatureParts, hasPending(), chatState.errors]);
+  if(signature === chatState.renderSignature){
+    if(feed){
+      if(stick) feed.scrollTop = feed.scrollHeight;
+      else feed.scrollTop = prevTop;
+    }
+    return;
+  }
+  chatState.renderSignature = signature;
+  var html = '';
 
   for(i = 0; i < events.length; i++){
     var ev = events[i];
@@ -760,7 +777,7 @@ function refreshChat(animateAll, forceBottom){
   chatState.events = collectChatEvents(snapshot.events || []);
   chatState.receipts = snapshot.receipts || {};
   if(!chatState.receipts || typeof chatState.receipts !== 'object') chatState.receipts = {};
-  renderChat(animateAll === true, forceBottom === true);
+  if(chatState.tab === 'chat') renderChat(animateAll === true, forceBottom === true);
   refreshStatus();
 }
 
