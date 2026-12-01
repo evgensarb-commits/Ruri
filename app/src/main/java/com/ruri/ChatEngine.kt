@@ -42,6 +42,7 @@ object ChatEngine {
 
     private val lastFinalMessageId = ThreadLocal<String?>()
     private val responseLock = Any()
+    private val commanderSubmissionLock = Any()
 
     internal class ModelRequestFailure(
         message: String,
@@ -809,28 +810,37 @@ object ChatEngine {
      * Idempotently persists a submitted Commander message before queuing its reply.
      * Keeping this in one native operation removes the WebView's append-then-preflight race.
      */
-    internal fun ensureCommanderMessage(root: File, submitted: JSONObject): JSONObject {
-        val event = SecretRedactor.redactEvent(submitted)
-        val messageId = event.optString("id")
-        require(messageId.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid Commander message id" }
-        require(event.optString("type") == "message" && event.optString("who") == "commander") {
-            "Only Commander messages can be submitted"
-        }
-        require(event.optString("text").isNotBlank()) { "Message text is empty" }
-
-        val existing = findEventById(root, messageId)
-        if (existing != null) {
-            require(existing.optString("type") == "message" &&
-                existing.optString("who") == "commander" &&
-                existing.optString("text") == event.optString("text")) {
-                "Message id already belongs to a different L0 event"
+    internal fun ensureCommanderMessage(root: File, submitted: JSONObject): JSONObject =
+        synchronized(commanderSubmissionLock) {
+            val event = SecretRedactor.redactEvent(submitted)
+            val messageId = event.optString("id")
+            require(messageId.matches(Regex("[A-Za-z0-9_-]{1,200}"))) { "Invalid Commander message id" }
+            require(event.optString("type") == "message" && event.optString("who") == "commander") {
+                "Only Commander messages can be submitted"
             }
-            return existing
+            require(event.optString("text").isNotBlank()) { "Message text is empty" }
+
+            // A submitted event is always at the tail when the user retries it. Keep this
+            // bridge-path lookup small: scanning the full 8 MiB recovery window here would
+            // synchronously stall the WebView before the native worker even starts.
+            val existing = FileManager.readLastLines(
+                root, "memory/L0_raw.jsonl", maxLines = 4000, maxBytes = 2 * 1024 * 1024
+            ).asReversed().asSequence()
+                .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+                .firstOrNull { it.optString("id") == messageId }
+            if (existing != null) {
+                require(existing.optString("type") == "message" &&
+                    existing.optString("who") == "commander" &&
+                    existing.optString("text") == event.optString("text")) {
+                    "Message id already belongs to a different L0 event"
+                }
+                existing
+            } else {
+                JSONObject(FileManager.appendEvent(root, event)).also { saved ->
+                    check(saved.optString("id") == messageId) { "L0 did not preserve the submitted message id" }
+                }
+            }
         }
-        return JSONObject(FileManager.appendEvent(root, event)).also { saved ->
-            check(saved.optString("id") == messageId) { "L0 did not preserve the submitted message id" }
-        }
-    }
 
     /**
      * Is this id really a Commander message?
