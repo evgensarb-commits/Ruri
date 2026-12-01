@@ -725,10 +725,6 @@ class MainActivity : AppCompatActivity() {
                 val submitted = JSONObject(eventJson)
                 val saved = ChatEngine.ensureCommanderMessage(filesDir, submitted)
                 val messageId = saved.optString("id")
-                runCatching { CommanderReplyQueue.enqueue(filesDir, messageId) }
-                runCatching { Receipts.delivered(filesDir, messageId) }
-                runCatching { OfflineQueue.markPending(filesDir, messageId) }
-                mainHandler.post { pushQueueState() }
                 dispatchChatTurn(callbackId, messageId)
             } catch (e: Exception) {
                 "ERROR: " + (e.message ?: "message submission failed")
@@ -739,16 +735,21 @@ class MainActivity : AppCompatActivity() {
         private fun dispatchChatTurn(callbackId: String, commanderMessageId: String): String {
             return try {
                 chatExecutor.execute {
-                    mainHandler.post {
-                        if (::web.isInitialized) web.evaluateJavascript(
-                            "window.onNativeChatStarted && window.onNativeChatStarted(" +
-                                JSONObject.quote(callbackId) + ")", null
-                        )
-                    }
                     runCatching { CommanderReplyQueue.enqueue(filesDir, commanderMessageId) }
+                    runCatching { Receipts.delivered(filesDir, commanderMessageId) }
+                    runCatching { OfflineQueue.markPending(filesDir, commanderMessageId) }
                     val battery = BatteryLevel.get(this@MainActivity)
                     val outcome = runCatching {
-                        ChatEngine.respond(filesDir, commanderMessageId, battery)
+                        ChatEngine.respond(filesDir, commanderMessageId, battery) {
+                            // Start the UI watchdog only after this turn owns the global response
+                            // lock, not while it waits behind a WorkManager response.
+                            mainHandler.post {
+                                if (::web.isInitialized) web.evaluateJavascript(
+                                    "window.onNativeChatStarted && window.onNativeChatStarted(" +
+                                        JSONObject.quote(callbackId) + ")", null
+                                )
+                            }
+                        }
                     }
                     outcome.onSuccess { reply ->
                         val messageId = ChatEngine.lastSavedReplyId()
