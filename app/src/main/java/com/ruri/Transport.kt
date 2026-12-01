@@ -14,8 +14,8 @@ import java.net.URL
  * stops (DNS / CONNECT / WRITE / HTTP / READ / PARSE) and how long each stage took.
  */
 object Transport {
-    const val CONNECT_TIMEOUT_MS = 18_000
-    const val READ_TIMEOUT_MS = 35_000
+    const val CONNECT_TIMEOUT_MS = 25_000
+    const val READ_TIMEOUT_MS = 120_000
 
     sealed class Result {
         abstract val stages: JSONArray
