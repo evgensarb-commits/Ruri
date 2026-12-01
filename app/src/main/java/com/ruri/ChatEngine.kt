@@ -50,7 +50,13 @@ object ChatEngine {
         val failureKind: String = "provider"
     ) : IllegalStateException(message)
 
-    fun respond(root: File, commanderMessageId: String? = null, batteryPercent: Int = 50): String = synchronized(responseLock) {
+    fun respond(
+        root: File,
+        commanderMessageId: String? = null,
+        batteryPercent: Int = 50,
+        onStarted: (() -> Unit)? = null
+    ): String = synchronized(responseLock) {
+        onStarted?.invoke()
         lastFinalMessageId.remove()
         var queueHead = CommanderReplyQueue.firstPending(root)
         while (queueHead != null) {
