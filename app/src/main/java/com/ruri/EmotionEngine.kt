@@ -10,6 +10,9 @@ object EmotionEngine {
     private const val STATE = "memory/emotions.json"
     private const val LN2 = 0.6931471805599453
     private const val HOUR = 3600000.0
+    // Emotion drift is slow biology, not a per-event animation. Coalesce frequent worker wakes
+    // so tiny sub-minute deltas do not rewrite JSON and append an event on every wake.
+    internal const val MIN_TICK_INTERVAL_MS = 5L * 60L * 1000L
 
     private fun ch(min: Int, max: Int, base: Int, half: Int) = JSONObject()
         .put("min", min).put("max", max).put("base", base).put("half_life_h", half)
@@ -173,7 +176,12 @@ object EmotionEngine {
     fun tick(root: File, now: Long, lastSeen: Long, lastEventAt: Long) {
         val st = readState(root)
         val lastTick = st.optLong("last_tick_at", 0L).takeIf { it > 0L } ?: now
-        val dtH = ((now - lastTick) / HOUR).coerceAtLeast(0.0)
+        val elapsedMs = (now - lastTick).coerceAtLeast(0L)
+        // WorkManager can wake cognition for several unrelated events close together. Emotional
+        // drift is intentionally coalesced: preserve the original last_tick_at until five
+        // minutes have elapsed, then apply the full elapsed-time delta once.
+        if (elapsedMs < MIN_TICK_INTERVAL_MS) return
+        val dtH = elapsedMs / HOUR
         // Silence pressure only accumulates after the latest real Commander message.
         // Keep fatigue and time-of-day desire on wall-clock time; conversation relieves
         // boredom/longing and must also stop their silence timer from running retroactively.
