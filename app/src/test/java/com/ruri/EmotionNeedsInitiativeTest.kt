@@ -142,10 +142,11 @@ class DriveCheckIntervalTest {
 class ScaleAnchorsInPromptTest {
     @Test fun promptContainsScaleAnchorsAndDecisionProtocol() {
         val prompt = EmotionEngine.promptSection(needsTestRoot())
-        assertTrue(prompt.contains("0=нет"))
-        assertTrue(prompt.contains("50=умеренно"))
-        assertTrue(prompt.contains("100=предел"))
+        assertTrue(prompt.contains("0=none"))
+        assertTrue(prompt.contains("50=moderate"))
+        assertTrue(prompt.contains("100=maximum"))
         assertTrue(prompt.contains("INITIATIVE_DECISION"))
+        assertTrue(prompt.contains("Lust has a hard floor of 30"))
     }
 }
 
