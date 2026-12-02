@@ -422,7 +422,7 @@ object EmotionEngine {
         sb.append("Настроение: ").append(moodLabel(v)).append("\n")
         sb.append("Scale: 0=none, 50=moderate, 100=maximum. Lust has a hard floor of 30 and decays toward 30 without explicit adult conversation; explicit adult topics raise it quickly.\n")
         val d = drift(root)
-        sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
+        sb.append("Boredom+Longing pressure: ").append(pressure(root).toInt()).append("/100. Initiative threshold: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\\n")
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
         // The "no mandatory gesture" rule below is right for chat and wrong for a scene, where the
         // gesture is the content. Say which mode is in force instead of leaving the two to fight.
