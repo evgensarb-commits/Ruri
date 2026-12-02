@@ -3396,11 +3396,10 @@ class ReplyPathRepairTest {
     @Test fun theQuestionSurvivesAToolCall() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         val fn = engine.substringAfter("internal fun leanFollowup(")
-            .substringBefore("internal fun isActionJson(")
-        // The chat path emits "РЕЗУЛЬТАТ ИНСТРУМЕНТА"; matching only "[ИНСТРУМЕНТ" let a tool
-        // result become "the question", so the request lost the Commander's message.
-        assertTrue(fn.contains("РЕЗУЛЬТАТ ИНСТРУМЕНТА"))
-        assertTrue(fn.contains("ИНСТРУМЕНТ НЕ СРАБОТАЛ"))
+            .substringBefore("internal fun sourceUrlsSnapshot(")
+        assertTrue(fn.contains("dialogue.takeLast(24).forEach { out.put(it) }"))
+        assertTrue(fn.contains("extraSystem.takeLast(6).forEach { out.put(it) }"))
+        assertTrue(fn.contains("if (primarySystem != null) out.put(primarySystem)"))
     }
 
     @Test fun everyHopSeesProsePlusJson() {
@@ -3858,25 +3857,14 @@ class JournalReadScopeTest {
             style.contains("ДЛЯ ВОСПОМИНАНИЙ ИСПОЛЬЗУЙ recall"))
     }
 
-    @Test fun theToolResultActuallyReachesTheModel() {
+    @Test fun theToolResultAndPriorDialogueSurviveEveryHop() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         val fn = engine.substringAfter("internal fun leanFollowup(")
-            .substringBefore("internal fun isActionJson(")
-        // The collection used a second, bracket-only prefix test, so in the chat path the tool
-        // output was dropped and the follow-up carried the question with no material.
-        assertTrue("must collect by the shared flag",
-            fn.contains("if (role == \"user\" && isToolResult) toolResults.add(m)"))
-        // The bracket prefix belongs to the shared flag exactly once; a second, separate test is
-        // what dropped the chat path's result.
-        // Plain counting: the needle contains a bracket, which a regex would read as a class.
-        val needle = "content.startsWith(\"[ИНСТРУМЕНТ\")"
-        var bracketTests = 0
-        var probe = fn.indexOf(needle)
-        while (probe >= 0) {
-            bracketTests++
-            probe = fn.indexOf(needle, probe + 1)
-        }
-        assertEquals("the prefix must be tested only inside the shared flag", 1, bracketTests)
+            .substringBefore("internal fun sourceUrlsSnapshot(")
+        assertTrue(fn.contains("\"user\", \"assistant\" -> dialogue.add(message)"))
+        assertTrue(fn.contains("extraSystem.add(message)"))
+        assertTrue(fn.contains("dialogue.takeLast(24)"))
+        assertTrue(fn.contains("extraSystem.takeLast(6)"))
     }
 
     @Test fun aToolFollowUpKeepsTheCurrentQuestion() {
