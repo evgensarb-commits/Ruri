@@ -9,7 +9,7 @@ import org.junit.Test
 class ThinkerTest {
     @Test
     fun moodComesFromNewEmotionChannelsInsteadOfLegacyIgnoredCount() {
-        assertEquals("обиженная", EmotionEngine.moodLabel(JSONObject().put("anger", 65).put("sadness", 55)))
+        assertEquals("hurt", EmotionEngine.moodLabel(JSONObject().put("anger", 65).put("sadness", 55)))
     }
 
     @Test
@@ -48,6 +48,6 @@ class ThinkerTest {
 
     @Test
     fun moodLabelUsesCurrentEmotionValuesNotLegacyMoodString() {
-        assertEquals("собранная", EmotionEngine.moodLabel(JSONObject().put("anger", 10).put("sadness", 20)))
+        assertEquals("steady", EmotionEngine.moodLabel(JSONObject().put("anger", 10).put("sadness", 20)))
     }
 }
