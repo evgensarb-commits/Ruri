@@ -16,7 +16,36 @@ object CommanderReplyQueue {
     private const val MAX_COMPLETED = 500
     private const val BASE_BACKOFF_MS = 30_000L
     private const val MAX_BACKOFF_MS = 6L * 60L * 60L * 1000L
+    private val transientKinds = setOf(
+        "offline", "no_vpn", "network", "timeout", "server",
+        "rate_limit", "empty_response", "bad_response"
+    )
     private val lock = Any()
+
+    /**
+     * Older app versions parked offline/VPN/timeout failures for manual retry. They are
+     * transient now, so release those persisted queue entries after upgrading. Auth, quota,
+     * missing-key and invalid-request failures remain manual.
+     */
+    private fun releaseTransientManualRetriesLocked(root: File, now: Long): Int {
+        val state = readState(root)
+        val pending = state.optJSONArray("pending") ?: return 0
+        var changed = 0
+        for (index in 0 until pending.length()) {
+            val item = pending.optJSONObject(index) ?: continue
+            if (!item.optBoolean("manual_retry", false)) continue
+            if (item.optString("last_error_kind") !in transientKinds) continue
+            item.put("manual_retry", false)
+                .put("next_attempt_at", now)
+                .put("last_error_text", "")
+            changed++
+        }
+        if (changed > 0) {
+            state.put("pending", pending).put("updated_at", now)
+            writeState(root, state)
+        }
+        return changed
+    }
 
     fun enqueue(root: File, messageId: String, now: Long = System.currentTimeMillis()): Boolean =
         synchronized(lock) {
@@ -66,12 +95,15 @@ object CommanderReplyQueue {
         pending.optJSONObject(0)?.let { JSONObject(it.toString()) }
     }
 
-    fun nextDue(root: File, now: Long = System.currentTimeMillis()): JSONObject? =
-        firstPending(root)?.takeIf {
+    fun nextDue(root: File, now: Long = System.currentTimeMillis()): JSONObject? {
+        synchronized(lock) { releaseTransientManualRetriesLocked(root, now) }
+        return firstPending(root)?.takeIf {
             !it.optBoolean("manual_retry", false) && it.optLong("next_attempt_at", 0L) <= now
         }
+    }
 
     fun nextDelayMs(root: File, now: Long = System.currentTimeMillis()): Long? = synchronized(lock) {
+        releaseTransientManualRetriesLocked(root, now)
         val first = readState(root).optJSONArray("pending")?.optJSONObject(0) ?: return@synchronized null
         // A terminal failure waits for the Commander's button; nothing is scheduled.
         if (first.optBoolean("manual_retry", false)) return@synchronized null
