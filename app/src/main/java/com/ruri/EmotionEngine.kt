@@ -22,7 +22,7 @@ object EmotionEngine {
             .put("joy", ch(0, 100, 50, 6)).put("affection", ch(0, 100, 50, 12))
             .put("anger", ch(0, 100, 10, 3)).put("sadness", ch(0, 100, 20, 8))
             .put("anxiety", ch(0, 100, 20, 4)).put("interest", ch(0, 100, 30, 2))
-            .put("boredom", ch(0, 100, 20, 1)).put("desire", ch(30, 100, 30, 6))
+            .put("boredom", ch(0, 100, 20, 1)).put("lust", ch(30, 100, 30, 1))
             .put("fatigue", ch(0, 100, 20, 4)).put("longing", ch(0, 100, 20, 6)))
         .put("drift", JSONObject()
             .put("activity_fatigue", 3).put("activity_boredom_relief", 6)
@@ -39,8 +39,8 @@ object EmotionEngine {
             .put("search_fail_anger", 6).put("search_fail_anxiety", 3)
             .put("ignored_anger", 12).put("ignored_sadness", 10)
             .put("reply_anger_relief", 8).put("reply_sadness_relief", 6).put("reply_joy", 5)
-            .put("desire_flirt_commander", 12).put("desire_evening_per_h", 1.5)
-            .put("desire_from_affection_per_h", 1).put("desire_nsfw_window", 10)
+            .put("lust_explicit_boost", 25).put("affection_message_boost", 3)
+            .put("reply_affection", 1.5)
             .put("base_initiative_h", 3.5).put("base_cooldown_h", 3)
             .put("thought_threshold", 18).put("thought_gamma", 0.9).put("thought_cooldown_min", 12)
             // Diary cadence. Routine thoughts cannot be written faster than this, fatigue
@@ -56,7 +56,7 @@ object EmotionEngine {
             .put("anger", JSONArray().put("зл").put("бесит").put("раздраж").put("достал"))
             .put("anxiety", JSONArray().put("тревож").put("боюсь").put("страш").put("беспоко"))
             .put("affection", JSONArray().put("люблю").put("нежн").put("обним"))
-            .put("desire", JSONArray().put("хочу тебя").put("томн").put("возбужд").put("целую").put("малыш").put("пошл").put("секс").put("кис"))
+            .put("lust", JSONArray().put("пошл").put("секс").put("возбужд").put("раздень").put("эрот"))
             .put("longing", JSONArray().put("скучаю по тебе").put("тоскую").put("не хватает тебя").put("скучаю")))
 
     @Synchronized
@@ -68,11 +68,15 @@ object EmotionEngine {
         // recreating hurt/calm in every state snapshot after the value migration below.
         cc.remove("hurt")
         cc.remove("calm")
+        if (!cc.has("lust") && cc.has("desire")) cc.put("lust", cc.opt("desire"))
+        cc.remove("desire")
         for (k in dc.keys()) if (!cc.has(k)) cc.put(k, dc.get(k))
         val st = readState(root); val v = st.optJSONObject("values") ?: JSONObject()
         if (v.has("hurt")) { val h = v.optDouble("hurt", 0.0)
             v.put("anger", v.optDouble("anger", 0.0) + h / 2); v.put("sadness", v.optDouble("sadness", 0.0) + h / 2); v.remove("hurt") }
         v.remove("calm")
+        if (!v.has("lust") && v.has("desire")) v.put("lust", v.optDouble("desire", 30.0))
+        v.remove("desire")
         for (k in cc.keys()) if (!v.has(k)) v.put(k, cc.optJSONObject(k).optDouble("base", 50.0))
         if (!cfg.optBoolean("fatigue_reset_v1", false)) {
             v.put("fatigue", 50.0)
@@ -85,7 +89,7 @@ object EmotionEngine {
             for (i in 0 until da.length()) { val w = da.optString(i); var found = false
                 for (j in 0 until arr.length()) if (arr.optString(j) == w) found = true
                 if (!found) arr.put(w) } }
-        cfg.put("schema_version", 2)
+        cfg.put("schema_version", 3)
         FileManager.write(root, CONFIG, cfg.toString(2))
         val now = System.currentTimeMillis()
         val lastTick = st.optLong("last_tick_at", 0L).takeIf { it > 0L } ?: now
