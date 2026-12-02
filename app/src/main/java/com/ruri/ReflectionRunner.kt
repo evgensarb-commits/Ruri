@@ -13,44 +13,88 @@ import org.json.JSONObject
  */
 object ReflectionRunner {
 
-    private const val DUE_INTERVAL_MS = 6L * 60L * 60L * 1000L
     private const val STATE_KEY = "last_reflection_at"
+    private const val COMPLETED_DAY_KEY = "last_reflection_day"
+    private const val ATTEMPT_KEY = "last_reflection_attempt_at"
+    private const val AUDIT_HOUR = 4
+    private const val RETRY_GAP_MS = 10L * 60L * 1000L
+    private const val MAX_PASSES_PER_WAKE = 8
 
-    /** True when enough time passed and the journal has events she has not read yet. */
+    internal fun auditDayKey(now: Long): String {
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        return "%04d-%03d".format(
+            java.util.Locale.ROOT,
+            calendar.get(java.util.Calendar.YEAR),
+            calendar.get(java.util.Calendar.DAY_OF_YEAR)
+        )
+    }
+
+    internal fun isNightAuditDue(
+        now: Long,
+        lastCompletedDay: String,
+        lastAttemptAt: Long,
+        hasBacklog: Boolean
+    ): Boolean {
+        if (!hasBacklog) return false
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        if (calendar.get(java.util.Calendar.HOUR_OF_DAY) < AUDIT_HOUR) return false
+        if (lastCompletedDay == auditDayKey(now)) return false
+        if (lastAttemptAt > 0L && now - lastAttemptAt < RETRY_GAP_MS) return false
+        return true
+    }
+
+    /** A single nightly audit window opens at 04:00 local time and stays open until caught up. */
     fun isDue(root: java.io.File, now: Long = System.currentTimeMillis()): Boolean {
-        val last = runCatching {
-            JSONObject(FileManager.read(root, "memory/L4_state.json")).optLong(STATE_KEY, 0L)
-        }.getOrDefault(0L)
-        if (last > 0L && now - last < DUE_INTERVAL_MS) return false
-        // Nothing new to read means nothing to do; this avoids a pointless model call.
-        return ReflectionPass.cursor(root) < RawLog.sizeBytes(root)
+        val state = runCatching {
+            JSONObject(FileManager.read(root, "memory/L4_state.json"))
+        }.getOrElse { JSONObject() }
+        return isNightAuditDue(
+            now = now,
+            lastCompletedDay = state.optString(COMPLETED_DAY_KEY),
+            lastAttemptAt = state.optLong(ATTEMPT_KEY, 0L),
+            hasBacklog = ReflectionPass.cursor(root) < RawLog.sizeBytes(root)
+        )
     }
 
     fun runIfDue(context: Context) {
         val root = context.filesDir
         if (!isDue(root)) return
-        run(context, root)
+        // One wake can make several bounded passes so the full journal accumulated since the
+        // previous night is audited, not just the first 60 events. A provider failure leaves the
+        // cursor unchanged and stops this batch; the next scheduled wake retries it.
+        repeat(MAX_PASSES_PER_WAKE) {
+            val before = ReflectionPass.cursor(root)
+            val result = run(context, root) ?: return
+            val after = ReflectionPass.cursor(root)
+            if (after <= before || after >= RawLog.sizeBytes(root)) return
+            if (result.readEvents == 0) return
+        }
     }
 
     /**
-     * One bounded pass. Returns null when the model could not be reached — the cursor is not
-     * advanced in that case, so the same window is retried later instead of being skipped.
+     * One bounded pass. Returns null when local model configuration is unavailable. A provider
+     * failure is represented by ReflectionPass without advancing the durable cursor.
      */
     fun run(context: Context, root: java.io.File): ReflectionPass.PassResult? {
         val config = runCatching { JSONObject(SecretStore.readRuntimeConfig(root)) }.getOrNull()
             ?: return null
         val models = config.optJSONArray("models") ?: return null
         val apiKey = Route.apiKey(root)
-        if (apiKey.isBlank()) return null
+        if (apiKey.isBlank() || models.length() == 0) return null
 
         val result = ReflectionPass.run(root) { window ->
             val prompt = buildPrompt(window)
-            val raw = request(root, apiKey, prompt) ?: return@run emptyList()
+            val raw = request(root, apiKey, prompt)
+                ?: throw IllegalStateException("reflection provider request failed")
             parseCandidates(raw)
         }
         runCatching {
+            val now = System.currentTimeMillis()
+            val cursor = ReflectionPass.cursor(root)
+            val caughtUp = cursor >= RawLog.sizeBytes(root)
             FileManager.updateL4State(root) { state ->
-                state.put(STATE_KEY, System.currentTimeMillis())
+                state.put(STATE_KEY, now).put(ATTEMPT_KEY, now)
+                if (caughtUp) state.put(COMPLETED_DAY_KEY, auditDayKey(now))
             }
         }
         return result
@@ -65,9 +109,12 @@ object ReflectionRunner {
             ЖУРНАЛ (это факты о том, что произошло):
             $journal
 
-            ЗАДАЧА. Найди то, что стоит запомнить надолго: устойчивые предпочтения Командира,
-            повторяющиеся привычки, важные события, изменения в отношениях. Не пересказывай
-            журнал и не выдумывай того, чего в нём нет.
+            ЗАДАЧА. Это полный ежедневный аудит моей жизни. Найди устойчивые факты обо мне,
+            собственных переживаниях, изменениях характера, интересах, целях и опыте; отдельно —
+            важные устойчивые договорённости и контекст отношений с Командиром. Не своди всё к
+            профилю Командира. Не записывай разовые просьбы разбудить, напомнить, расписания и
+            короткие TODO как долговременные факты: они остаются событиями/напоминаниями, не
+            становятся чертами личности или биографией. Не пересказывай журнал и не выдумывай.
 
             ФОРМАТ. Верни ровно JSON-объект, без текста вокруг:
             {"candidates":[{"text":"...","category":"...","source_ids":["id1","id2"],"confidence":0.7}]}
