@@ -418,6 +418,15 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
       </div>
 
       <div class="card">
+        <span class="card-label">БУДИЛЬНИКИ РУРИ</span>
+        <p class="hint">Разреши точные будильники, чтобы Рури могла разбудить тебя в заданное время. Без разрешения Android использует приблизительный сигнал.</p>
+        <div class="row-actions">
+          <button class="btn ghost" id="alarmAccess" type="button">РАЗРЕШИТЬ ТОЧНЫЕ БУДИЛЬНИКИ</button>
+        </div>
+        <div class="inline-status" id="alarmStatus">Проверяю…</div>
+      </div>
+
+      <div class="card">
         <span class="card-label">жизнь в фоне</span>
         <p class="hint">Андроид усыпляет приложения и откладывает их работу, чтобы беречь батарею. Разреши Рури работать без ограничений — тогда она думает и отвечает даже с выключенным экраном.</p>
         <div class="row-actions">
@@ -2269,6 +2278,19 @@ function uploadDocument(file){
   reader.readAsDataURL(file);
 }
 
+function loadAlarmAccess(){
+  var state = parseJson(call('exactAlarmAccessState', [], '{}'), {});
+  var button = $('alarmAccess');
+  var status = $('alarmStatus');
+  if(!state.supported || state.granted){
+    if(button) setHidden(button, true);
+    if(status) setText(status, 'Точные будильники разрешены.');
+  }else{
+    if(button) setHidden(button, false);
+    if(status) setText(status, 'Android пока не разрешил точные сигналы. Пока будильники будут приблизительными.');
+  }
+}
+
 function loadBackground(){
   var allowed = call('isIgnoringBatteryOptimizations', [], false);
   if(allowed === true){
@@ -2298,6 +2320,7 @@ function refreshSettings(){
   loadDocuments();
   loadVisionStatus();
   loadBackground();
+  loadAlarmAccess();
   renderDiagState();
 }
 
@@ -2309,6 +2332,12 @@ function refreshEverything(){
 }
 
 $('batteryAllow').addEventListener('click', allowBackground);
+var alarmAccess = $('alarmAccess');
+if(alarmAccess) alarmAccess.addEventListener('click', function(){
+  var result = call('requestExactAlarmAccess', [], 'ERROR');
+  if(isErr(result)) setStatus('alarmStatus', errText(result), 'bad');
+  else setStatus('alarmStatus', 'Вернись сюда после включения разрешения.', '');
+});
 $('pickDocument').addEventListener('click', function(){ $('docFile').click(); });
 $('checkVision').addEventListener('click', checkVision);
 $('pickImage').addEventListener('click', function(){ $('imageFile').click(); });
