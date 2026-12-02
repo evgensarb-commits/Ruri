@@ -426,7 +426,7 @@ object EmotionEngine {
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
         // The "no mandatory gesture" rule below is right for chat and wrong for a scene, where the
         // gesture is the content. Say which mode is in force instead of leaving the two to fight.
-        sb.append("Эмоции влияют на тон и выбор слов. Злость+грусть→суше/короче; скука и тоска и нежность→чаще инициируй; интерес→исследуй; усталость→короче/реже.\n")
+        sb.append("Emotion channels affect tone and word choice. Anger+Sadness -> drier/shorter; Boredom+Longing+Affection -> more initiative; Interest -> explore; Fatigue -> shorter/less frequent.\\n")
         if (ChatStyle.roleplayEnabled(root)) {
             sb.append("СЕЙЧАС ИДЁТ СЦЕНА: числа выше — внутренние. Они задают, что ты делаешь и " +
                 "насколько резко, но описывать надо действие и тело, а не собственное состояние.\n")
