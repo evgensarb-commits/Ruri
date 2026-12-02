@@ -422,6 +422,7 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
         <p class="hint">Разреши точные будильники, чтобы Рури могла разбудить тебя в заданное время. Без разрешения Android использует приблизительный сигнал.</p>
         <div class="row-actions">
           <button class="btn ghost" id="alarmAccess" type="button">РАЗРЕШИТЬ ТОЧНЫЕ БУДИЛЬНИКИ</button>
+          <button class="btn ghost" id="alarmNotifications" type="button">РАЗРЕШИТЬ УВЕДОМЛЕНИЯ</button>
         </div>
         <div class="inline-status" id="alarmStatus">Проверяю…</div>
       </div>
@@ -2280,16 +2281,20 @@ function uploadDocument(file){
 
 function loadAlarmAccess(){
   var state = parseJson(call('exactAlarmAccessState', [], '{}'), {});
-  var button = $('alarmAccess');
+  var exactButton = $('alarmAccess');
+  var notificationsButton = $('alarmNotifications');
   var status = $('alarmStatus');
-  if(!state.supported || state.granted){
-    if(button) setHidden(button, true);
-    if(status) setText(status, 'Точные будильники разрешены.');
-  }else{
-    if(button) setHidden(button, false);
-    if(status) setText(status, 'Android пока не разрешил точные сигналы. Пока будильники будут приблизительными.');
+  var notificationsEnabled = state.notifications_enabled !== false;
+  var exactGranted = !state.supported || state.granted === true;
+  if(exactButton) setHidden(exactButton, exactGranted);
+  if(notificationsButton) setHidden(notificationsButton, notificationsEnabled);
+  if(status){
+    if(!notificationsEnabled) setText(status, 'Android блокирует уведомления. Будильник не покажет сигнал, пока ты не разрешишь их.');
+    else if(!exactGranted) setText(status, 'Уведомления разрешены, но точные сигналы отключены. Пока режим будет приблизительным.');
+    else setText(status, 'Точные будильники и уведомления разрешены.');
   }
 }
+window.refreshAlarmAccess = loadAlarmAccess;
 
 function loadBackground(){
   var allowed = call('isIgnoringBatteryOptimizations', [], false);
@@ -2337,6 +2342,12 @@ if(alarmAccess) alarmAccess.addEventListener('click', function(){
   var result = call('requestExactAlarmAccess', [], 'ERROR');
   if(isErr(result)) setStatus('alarmStatus', errText(result), 'bad');
   else setStatus('alarmStatus', 'Вернись сюда после включения разрешения.', '');
+});
+var alarmNotifications = $('alarmNotifications');
+if(alarmNotifications) alarmNotifications.addEventListener('click', function(){
+  var result = call('requestPostNotificationsPermission', [], 'ERROR');
+  if(isErr(result)) setStatus('alarmStatus', errText(result), 'bad');
+  else setStatus('alarmStatus', 'Подтверди уведомления в системном окне и вернись сюда.', '');
 });
 $('pickDocument').addEventListener('click', function(){ $('docFile').click(); });
 $('checkVision').addEventListener('click', checkVision);
