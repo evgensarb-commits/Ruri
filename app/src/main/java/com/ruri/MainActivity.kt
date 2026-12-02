@@ -189,6 +189,9 @@ class MainActivity : AppCompatActivity() {
             web.evaluateJavascript("window.refreshOnboarding && window.refreshOnboarding()", null)
             web.evaluateJavascript("window.refreshAlarmAccess && window.refreshAlarmAccess()", null)
         }
+        // Re-evaluate exact-alarm permission after returning from Android Settings and upgrade
+        // pending alarms from approximate to exact when the Commander grants it.
+        runCatching { AlarmScheduler.restore(this) }
         if (CommanderReplyQueue.hasPending(filesDir)) attemptPendingTurn()
         pushQueueState()
     }
