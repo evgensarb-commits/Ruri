@@ -55,6 +55,52 @@ class NetworkRetryPolicyRegressionTest {
     }
 }
 
+class LegacyTransientRetryMigrationTest {
+    @Test fun previouslyParkedNoVpnTurnIsReturnedToAutomaticQueue() {
+        val root = Files.createTempDirectory("ruri-legacy-vpn-retry").toFile()
+        try {
+            FileManager.init(root)
+            val item = JSONObject()
+                .put("message_id", "legacy-no-vpn")
+                .put("created_at", 1L)
+                .put("attempts", 60)
+                .put("next_attempt_at", 100L)
+                .put("last_error_kind", "no_vpn")
+                .put("manual_retry", true)
+            FileManager.write(root, "memory/commander_reply_queue.json",
+                JSONObject().put("pending", JSONArray().put(item)).toString(2))
+
+            val due = CommanderReplyQueue.nextDue(root, now = 2_000L)
+
+            assertNotNull(due)
+            assertFalse(due!!.optBoolean("manual_retry", true))
+            assertEquals(2_000L, due.optLong("next_attempt_at"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun invalidKeyAndAuthFailuresRemainManual() {
+        val root = Files.createTempDirectory("ruri-auth-retry").toFile()
+        try {
+            FileManager.init(root)
+            val item = JSONObject()
+                .put("message_id", "invalid-key")
+                .put("created_at", 1L)
+                .put("attempts", 1)
+                .put("next_attempt_at", 100L)
+                .put("last_error_kind", "auth")
+                .put("manual_retry", true)
+            FileManager.write(root, "memory/commander_reply_queue.json",
+                JSONObject().put("pending", JSONArray().put(item)).toString(2))
+
+            assertNull(CommanderReplyQueue.nextDue(root, now = 2_000L))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}
+
 class AlarmToolProtocolRegressionTest {
     @Test fun offsetDateTimeIsParsedAsTheSameInstant() {
         val input = "2099-10-15T10:00:00+02:00"
