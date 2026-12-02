@@ -12,7 +12,7 @@ object Diary {
     /** True when a private diary thought is actually addressed to the Commander. */
     internal fun isAddressedToCommander(text: String): Boolean {
         val directAddress = Regex(
-            "(?iu)(?<![\\\\p{L}])(?:тебе|тебя|твой|твоя|твоё|твои|ты|командир)(?![\\\\p{L}])"
+            "(?iu)(?:^|[^а-яёa-z0-9])(?:тебе|тебя|твой|твоя|твоё|твои|ты|командир)(?=$|[^а-яёa-z0-9])"
         )
         return directAddress.containsMatchIn(text)
     }
