@@ -193,7 +193,7 @@ object MemoryConsolidator {
         val privateThoughts = thoughtEntries(
             (0 until diaryEntries.length()).mapNotNull { diaryEntries.optJSONObject(it) }
         ).filter { !Diary.isAddressedToCommander(it.optString("text")) }.takeLast(40)
-        val diaryDigest = privateThoughts.joinToString("\\n") { entry ->
+        val diaryDigest = privateThoughts.joinToString("\n") { entry ->
             "- " + SecretRedactor.redactText(entry.optString("text")).take(320)
         }
         // Heal an L3 polluted by verbatim diary thoughts in older builds.
@@ -217,12 +217,12 @@ object MemoryConsolidator {
             method = "semantic_llm"
             modelName = modelResult.second
         } else {
-            // No provider: build a factual summary from L1 only. Diary thoughts are never used
-            // here, otherwise an offline run would pollute the autobiography again.
+            // No provider: build a small local summary from verified L1 facts plus the private L2
+            // experience digest. It remains first-person without pretending to be a model synthesis.
             summaryText = localFactSummary(selfModel, character, safeFacts, diaryDigest)
             sections = JSONObject()
                 .put("who_i_am", selfModel.optString("identity"))
-                .put("note", "Локальная сводка по фактам L1. Семантическая сборка будет выполнена после появления доступной модели.")
+                .put("note", "Локальная сводка по проверенным фактам L1 и приватному опыту L2. Семантическая сборка будет выполнена после появления доступной модели.")
             method = "local_facts_only"
             modelName = ""
         }
