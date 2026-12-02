@@ -9,6 +9,14 @@ object Diary {
     fun norm(s: String) = s.lowercase().replace(Regex("[^a-zа-яё0-9 ]"), " ").trim()
     private fun words(s: String) = norm(s).split(" ").filter { it.isNotBlank() }.toSet()
 
+    /** True when a private diary thought is actually addressed to the Commander. */
+    internal fun isAddressedToCommander(text: String): Boolean {
+        val directAddress = Regex(
+            "(?iu)(?<![\\\\p{L}])(?:тебе|тебя|твой|твоя|твоё|твои|ты|командир)(?![\\\\p{L}])"
+        )
+        return directAddress.containsMatchIn(text)
+    }
+
     fun isDuplicate(root: File, text: String, kind: String = "thought"): Boolean {
         val entries = runCatching { JSONObject(FileManager.read(root, "memory/L2_diary.json")).optJSONArray("entries") }.getOrNull() ?: return false
         val n = norm(text); val nw = words(text)
@@ -38,6 +46,15 @@ object Diary {
         if (kind != "thought" && !(kind == "said" && mirrorSaid)) return
         val t = SecretRedactor.redactText(text.trim())
         if (t.isBlank() || isDuplicate(root, t, kind)) return
+        if (kind == "thought" && isAddressedToCommander(t)) {
+            runCatching {
+                FileManager.appendEvent(root, JSONObject()
+                    .put("type", "diary_thought_rejected")
+                    .put("reason", "direct_address")
+                    .put("text_fingerprint", t.hashCode().toString()))
+            }
+            return
+        }
         if (kind == "thought" && !bypassCadence) {
             val lastThoughtTurn = runCatching {
                 JSONObject(FileManager.read(root, "memory/L4_state.json")).optLong("last_thought_turn", 0L)
