@@ -634,7 +634,7 @@ object ChatEngine {
         }
         // A scene runs longer than a chat: six messages is roughly two exchanges, which is not
         // enough to hold positions, tempo and what has already happened.
-        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 14 else 6
+        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 28 else 18
         val history = (if (targetPosition >= 0) newestFirstHistory.drop(targetPosition) else newestFirstHistory)
             .take(historyWindow).reversed()
         if (history.isEmpty() || history.last().optString("role") != "user") {
@@ -1238,29 +1238,25 @@ object ChatEngine {
     }
 
     internal fun leanFollowup(messages: JSONArray): JSONArray {
-        val out = JSONArray()
-        if (messages.length() > 0) out.put(messages.optJSONObject(0))
-        var lastCommander: JSONObject? = null
-        val toolResults = mutableListOf<JSONObject>()
+        // Preserve the turn context on every tool round-trip. Keeping only the last Commander
+        // message discarded assistant turns and associative recall, making her appear to forget
+        // the conversation precisely after she called a tool.
+        val primarySystem = messages.optJSONObject(0)?.takeIf { it.optString("role") == "system" }
+        val extraSystem = ArrayList<JSONObject>()
+        val dialogue = ArrayList<JSONObject>()
         for (i in 1 until messages.length()) {
-            val m = messages.optJSONObject(i) ?: continue
-            val role = m.optString("role"); val content = m.optString("content")
-            // The chat path emits "РЕЗУЛЬТАТ ИНСТРУМЕНТА" / "ИНСТРУМЕНТ НЕ СРАБОТАЛ", while
-            // ToolLoop's own marker is "[ИНСТРУМЕНТ". Matching only the bracket form let a tool
-            // result be treated as the question, so the request dropped the Commander's message
-            // and answered from the tool output alone.
-            val isToolResult = content.startsWith("[ИНСТРУМЕНТ") ||
-                content.startsWith("РЕЗУЛЬТАТ ИНСТРУМЕНТА") ||
-                content.startsWith("ИНСТРУМЕНТ НЕ СРАБОТАЛ")
-            if (role == "user" && !isToolResult) lastCommander = m
-            // The same flag, not a second prefix test: the chat path emits "РЕЗУЛЬТАТ
-            // ИНСТРУМЕНТА" and only the bracket form was collected, so in chat the tool output
-            // was dropped from the follow-up and she answered without the material she had just
-            // asked for.
-            if (role == "user" && isToolResult) toolResults.add(m)
+            val message = messages.optJSONObject(i) ?: continue
+            when (message.optString("role")) {
+                "system" -> extraSystem.add(message)
+                "user", "assistant" -> dialogue.add(message)
+            }
         }
-        if (lastCommander != null) out.put(lastCommander)
-        toolResults.takeLast(6).forEach { out.put(it) }
+        val out = JSONArray()
+        if (primarySystem != null) out.put(primarySystem)
+        // Preserve recall results, corrections and tool protocol instructions.
+        extraSystem.takeLast(6).forEach { out.put(it) }
+        // Keep several complete exchanges without allowing tool loops to grow without bound.
+        dialogue.takeLast(24).forEach { out.put(it) }
         return out
     }
 
