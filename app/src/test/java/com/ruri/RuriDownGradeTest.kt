@@ -1502,10 +1502,12 @@ class RouterAiProviderTest {
         assertTrue(html.contains("routeraiModelInput"))
     }
 
-    @Test fun vpnWarningOnlyAppliesToRouteway() {
+    @Test fun vpnRequirementIsProviderMetadataNotAChatPreflight() {
+        val route = RepoSources.text("app/src/main/java/com/ruri/Route.kt")
+        assertTrue(route.contains("fun requiresVpn(root: File): Boolean = !isRouterAI(root) && !isCloseRouter(root)"))
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        // Requiring VPN on routerai would produce a permanent false "no_vpn" failure.
-        assertTrue(engine.contains("Route.requiresVpn(root)"))
+        assertFalse(engine.contains("Route.requiresVpn(root) && !NetState.vpn"))
+        assertFalse(engine.contains("if (!NetState.online)"))
         assertFalse(engine.contains("Route.REQUIRES_VPN"))
     }
 }
@@ -2025,8 +2027,7 @@ class EmotionDeltaReachableTest {
     @Test fun theDeltaLineNeverReachesTheCommander() {
         val emotions = RepoSources.text("app/src/main/java/com/ruri/EmotionEngine.kt")
         val parser = emotions.substringAfter("fun parseAndStrip(").substringBefore("fun queryEmotions(")
-        // The raw marker has to be stripped from the visible reply.
-        assertTrue(parser.contains("reply.replace(m.value, \"\")"))
+        assertTrue(parser.contains("reply.removeRange(match.range)"))
     }
 }
 
@@ -2350,14 +2351,14 @@ class InsightsUiTest {
         }
     }
 
-    @Test fun thePageShowsSourcesNotJustAVerdict() {
+    @Test fun conclusionsTabIsRemovedButProvenanceRemainsAvailable() {
         val html = RepoSources.text("app/src/main/assets/index.html")
-        assertTrue(html.contains("data-chip=\"INS\""))
-        assertTrue(html.contains("readEventsByIds"))
-        // The Commander asked to see the full source list, not a summary.
+        assertFalse(html.contains("data-chip=\"INS\""))
         assertTrue(html.contains("source_event_ids"))
-        assertTrue(html.contains("data-insight=\"sources\""))
-        assertTrue(html.contains("data-insight=\"challenge\""))
+        assertTrue(html.contains("readEventsByIds"))
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        assertTrue(activity.contains("fun challengeClaim("))
+        assertTrue(activity.contains("fun rejectClaim("))
     }
 
     @Test fun assumptionsAreMarkedAsSuch() {
