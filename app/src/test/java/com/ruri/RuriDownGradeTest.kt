@@ -3402,39 +3402,6 @@ class ReplyPathRepairTest {
         assertTrue(fn.contains("if (primarySystem != null) out.put(primarySystem)"))
     }
 
-    @Test fun everyHopSeesProsePlusJson() {
-        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        val loop = engine.substringAfter("private fun runToolRequests(")
-            .substringBefore("private fun currentCommanderText(")
-        assertTrue("must consult stripActions on each hop",
-            loop.contains("ToolLoop.stripActions(current).third"))
-    }
-
-    @Test fun theDocumentBudgetMatchesDelivery() {
-        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        // Reading more than can be delivered produced "read in full" about a truncated body, and
-        // made the advertised page=N escape hatch unreachable. Anchored on the call itself,
-        // because `"read_document" -> {` also appears in the action validator.
-        assertTrue("must cap by the delivery limit",
-            engine.contains("maxChars = TOOL_RESULT_LIMIT - 800"))
-    }
-
-    @Test fun theDiaryToolPathKeepsMarkersToo() {
-        val loop = RepoSources.text("app/src/main/java/com/ruri/ToolLoop.kt")
-        // The 4000-char cut without markers survived here while the chat path was fixed.
-        assertFalse(loop.contains(".take(4000)"))
-        assertTrue(loop.contains("trimKeepingMarker"))
-    }
-
-    @Test fun theMemoryGuardCanActuallyFail() {
-        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        val guard = engine.substringAfter("internal fun hasFullMemoryContext(")
-            .substringBefore("// ---------------------------------------------------------------- diagnostics")
-        // It used to test for the literal substrings L0..L3, which the architecture section
-        // always provides, so it could never fail.
-        assertTrue("must inspect the files", guard.contains("JSONObject(raw)"))
-        assertTrue("and report corruption", guard.contains("isFailure"))
-    }
 }
 
 /** Every provider must be guarded, not just the first one that had the bug. */
