@@ -344,7 +344,7 @@ object Thinker {
         // An initiative was drafted as a message to the Commander. If she decides to keep it
         // private or also copy it into L2, rewrite it as a separate first-person inner thought;
         // never mirror the public/direct-address text into her diary.
-        val privateDiaryThought = if (initiative) {
+        val privateDiaryThought = if (publishesToChat(initiative, effective)) {
             rewritePrivateDiaryThought(root, models, successfulRouteId, safeReply)
         } else safeReply.takeIf { !Diary.isAddressedToCommander(it) }
 
