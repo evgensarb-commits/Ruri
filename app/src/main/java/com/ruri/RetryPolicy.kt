@@ -13,13 +13,11 @@ object RetryPolicy {
     const val AUTO_RETRY_DELAY_MS = 10_000L
 
     /** After this many transient failures the app stops retrying and waits for the button. */
-    const val MAX_AUTO_ATTEMPTS = 60
+    const val MAX_AUTO_ATTEMPTS = Int.MAX_VALUE
 
     /** Failures where another attempt cannot succeed until a human changes something. */
     private val terminalKinds = setOf(
         "no_key",      // no API key in settings
-        "offline",     // Android reports no usable network
-        "no_vpn",      // MeroMero requires a VPN tunnel
         "auth",        // HTTP 401 — provider rejected the key
         "no_credits",  // HTTP 402 — balance is empty
         "quota",       // daily token limit exhausted
@@ -37,7 +35,6 @@ object RetryPolicy {
     /** Persisted delay before the next automatic attempt; 0 means "only by button". */
     fun autoDelayMs(kind: String, attempt: Int = 1): Long = when {
         isTerminal(kind) -> 0L
-        attempt >= MAX_AUTO_ATTEMPTS -> 0L
         else -> AUTO_RETRY_DELAY_MS
     }
 
