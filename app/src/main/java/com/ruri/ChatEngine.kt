@@ -164,12 +164,8 @@ object ChatEngine {
                 "config"
             )
         }
-        if (!NetState.online) {
-            val detail = "Android сообщает об отсутствии сети"
-            recordDiagnostic(root, "offline", null, detail, JSONArray())
-            OfflineQueue.markPending(root)
-            throw ModelRequestFailure(RetryPolicy.explain("offline"), 0L, "offline")
-        }
+        // Android's connectivity/VPN flags are diagnostic hints only. The provider request
+        // itself decides whether a route is reachable; a stale flag must never block Commander.
 
         // Resolve once, while the id is known, so every later reader in this turn agrees.
         turnCommanderText = commanderTextFor(root, commanderMessageId)
@@ -208,12 +204,7 @@ object ChatEngine {
                 var detail = result.detail
                 // MeroMero is only reachable through a VPN. A network-level failure while the
                 // tunnel is down is really "no VPN", which is terminal and actionable.
-                if (Route.requiresVpn(root) && !NetState.vpn &&
-                    (kind == "network" || kind == "timeout" || kind == "server" || kind == "bad_response")
-                ) {
-                    kind = "no_vpn"
-                    detail = detail.ifBlank { "VPN-туннель не обнаружен" }
-                }
+                // Do not reclassify a real connection failure using Android's possibly stale VPN flag.
                 recordDiagnostic(root, kind, result.httpStatus, detail, result.stages)
                 runCatching { RouteMeta.recordAttempt(root, Route.providerId(root)) }
                 if (result.httpStatus != null) {
