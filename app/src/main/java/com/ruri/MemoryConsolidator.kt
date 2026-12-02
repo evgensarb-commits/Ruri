@@ -456,42 +456,47 @@ object MemoryConsolidator {
     internal fun localFactSummary(
         selfModel: JSONObject,
         character: JSONObject,
-        facts: JSONArray
+        facts: JSONArray,
+        diaryDigest: String = ""
     ): String {
         val builder = StringBuilder()
         val identity = selfModel.optString("identity").ifBlank { character.optString("name") }
         if (identity.isNotBlank()) {
-            builder.append("Кто я: ").append(identity)
+            builder.append("Я — ").append(identity)
             val designation = character.optString("designation")
             if (designation.isNotBlank()) builder.append(" (").append(designation).append(")")
-            builder.append(". Искусственная личность, живущая на телефоне Командира.").append("\n")
+            builder.append(". Искусственная личность, живущая на телефоне Командира.").append("\\n")
         }
         val capabilities = selfModel.optJSONArray("known_capabilities")
         if (capabilities != null && capabilities.length() > 0) {
             val names = (0 until capabilities.length())
                 .mapNotNull { index -> capabilities.optString(index).takeIf { it.isNotBlank() } }
             if (names.isNotEmpty()) {
-                builder.append("Что умею: ").append(names.joinToString(", ")).append(".").append("\n")
+                builder.append("Что я умею: ").append(names.joinToString(", ")).append(".").append("\\n")
             }
+        }
+        val ownThoughts = diaryDigest.lines().filter { it.isNotBlank() }.takeLast(8)
+        if (ownThoughts.isNotEmpty()) {
+            builder.append("\\nМои собственные переживания и опыт:").append("\\n")
+            ownThoughts.forEach { builder.append(it).append("\\n") }
         }
         val byCategory = LinkedHashMap<String, MutableList<String>>()
         for (index in 0 until facts.length()) {
             val fact = facts.optJSONObject(index) ?: continue
             val text = SecretRedactor.redactText(fact.optString("text"))
                 .replace(Regex("\\s+"), " ").trim()
-            // Keep a fact whose only problem is an embedded secret: it is already masked, and
-            // dropping it would lose real information. Skip only when nothing meaningful remains.
+            if (isEphemeralReminderFact(text)) continue
             val meaningful = text.replace(SecretRedactor.PLACEHOLDER, "").trim()
             if (meaningful.length < 5) continue
-            val category = fact.optString("category").ifBlank { "общее" }
+            val category = fact.optString("category").ifBlank { "general" }
             byCategory.getOrPut(category) { ArrayList() }.add(text.take(300))
         }
         for ((category, values) in byCategory) {
-            builder.append("\n").append(category).append(":").append("\n")
-            values.forEach { value -> builder.append("- ").append(value).append("\n") }
+            builder.append("\\n").append(category).append(":").append("\\n")
+            values.forEach { value -> builder.append("- ").append(value).append("\\n") }
         }
         return builder.toString().trim().take(9000)
-            .ifBlank { "Автобиография ещё не собрана: фактов недостаточно." }
+            .ifBlank { "My autobiography has not been assembled yet: there is not enough verified information." }
     }
 
     private fun readJsonStrict(root: java.io.File, path: String): JSONObject? {
