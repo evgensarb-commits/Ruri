@@ -446,9 +446,28 @@ object EmotionEngine {
     }
 
     fun parseAndStrip(reply: String): Pair<String, JSONObject?> {
-        val m = Regex("(?m)^EMOTION_DELTA:\\s*(\\{.*\\})\\s*$").find(reply) ?: return reply to null
-        val delta = runCatching { JSONObject(m.groupValues[1]) }.getOrNull()
-        return reply.replace(m.value, "").trim() to delta
+        // Models may put this service marker after prose or inside a Markdown fence.
+        // Strip it wherever it appears before a reply or diary entry is persisted.
+        val match = Regex("(?is)EMOTION_DELTA\\s*:\\s*(\\{[^\\r\\n]*\\})").find(reply)
+            ?: return reply to null
+        val parsed = runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
+        val delta = parsed?.let { raw ->
+            JSONObject().also { clean ->
+                val keys = raw.keys()
+                while (keys.hasNext()) {
+                    val supplied = keys.next()
+                    val key = if (supplied == "desire") "lust" else supplied
+                    if (key in setOf("joy", "affection", "anger", "sadness", "anxiety", "interest", "boredom", "lust", "fatigue", "longing")) {
+                        val value = raw.optDouble(supplied, Double.NaN)
+                        if (value.isFinite()) clean.put(key, value.coerceIn(-25.0, 25.0))
+                    }
+                }
+            }
+        }?.takeIf { it.length() > 0 }
+        val cleaned = reply.removeRange(match.range)
+            .replace(Regex("(?m)^\\s*\\x60\\x60\\x60(?:json)?\\s*$"), "")
+            .replace(Regex("\\n{3,}"), "\\n\\n").trim()
+        return cleaned to delta
     }
 
     fun queryEmotions(root: File, query: String): Set<String> {
