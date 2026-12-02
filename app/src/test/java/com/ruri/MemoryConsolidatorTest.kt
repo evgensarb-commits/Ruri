@@ -286,9 +286,11 @@ class AutobiographyRebuildTest {
             val text = summary.optString("summary")
             assertTrue("facts must be present", text.contains("RU-R1"))
             assertTrue("Ruri’s own experience belongs in her autobiography", text.contains("скучала"))
+            assertFalse("one-off reminder must not be in autobiography", text.contains("10:00"))
+            assertFalse("one-off task must not be in autobiography", text.contains("16:00"))
             assertEquals("local_facts_only", summary.optString("method"))
             assertTrue(summary.optBoolean("rebuilt_manually"))
-            assertEquals(1, summary.optInt("source_fact_count"))
+            assertEquals(3, summary.optInt("source_fact_count"))
         } finally { dir.deleteRecursively() }
     }
 
