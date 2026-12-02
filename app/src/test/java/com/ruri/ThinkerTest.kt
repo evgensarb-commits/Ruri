@@ -21,7 +21,7 @@ class ThinkerTest {
             val values = EmotionEngine.readValues(root)
             assertEquals(70.0, values.getDouble("anger"), 0.0)
             assertEquals(70.0, values.getDouble("sadness"), 0.0)
-            assertEquals("обиженная", EmotionEngine.moodLabel(values))
+            assertEquals("hurt", EmotionEngine.moodLabel(values))
         } finally {
             root.deleteRecursively()
         }
