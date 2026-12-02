@@ -616,7 +616,8 @@ class ChatRecallAndQuotaTest {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         // Capabilities promises recall, so the chat path must actually use it.
         assertTrue(engine.contains("MemoryRetriever.recall"))
-        assertTrue(engine.contains("Ассоциативно найденные воспоминания"))
+        assertTrue(engine.contains("ПАМЯТЬ И ИНСТРУМЕНТ recall"))
+        assertTrue(engine.contains("не вызывай recall просто"))
         val capabilities = RepoSources.text("app/src/main/java/com/ruri/Capabilities.kt")
         assertTrue(capabilities.contains("recall"))
     }
@@ -2352,7 +2353,7 @@ class InsightsUiTest {
     @Test fun thePageShowsSourcesNotJustAVerdict() {
         val html = RepoSources.text("app/src/main/assets/index.html")
         assertTrue(html.contains("data-chip=\"INS\""))
-        assertTrue(html.contains("function renderInsights("))
+        assertTrue(html.contains("readEventsByIds"))
         // The Commander asked to see the full source list, not a summary.
         assertTrue(html.contains("source_event_ids"))
         assertTrue(html.contains("data-insight=\"sources\""))
@@ -2390,7 +2391,7 @@ class SelfServiceAdvertisedTest {
     @Test fun theChatPromptCarriesBothSections() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         assertTrue(engine.contains("ChatStyle.memorySelfServiceSection()"))
-        assertTrue(engine.contains("ChatStyle.pendingInsightsSection(root)"))
+        assertFalse("low-confidence conclusions are not injected into every prompt", engine.contains("ChatStyle.pendingInsightsSection(root)"))
     }
 
     @Test fun rememberFactDemandsItsSources() {
@@ -4185,7 +4186,7 @@ class SceneWritingTest {
     @Test fun aSceneGetsALongerVerbatimWindow() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         assertTrue("the window must grow for a scene",
-            engine.contains("if (ChatStyle.roleplayEnabled(root)) 14 else 6"))
+            engine.contains("if (ChatStyle.roleplayEnabled(root)) 28 else 18"))
     }
 
     @Test fun theEmotionNoteYieldsToTheScene() {
