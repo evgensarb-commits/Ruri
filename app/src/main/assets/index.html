@@ -290,7 +290,6 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
       <button class="chip on" type="button" data-chip="L0">ЖУРНАЛ</button>
       <button class="chip" type="button" data-chip="L1">ФАКТЫ</button>
       <button class="chip" type="button" data-chip="L2">ДНЕВНИК</button>
-      <button class="chip" type="button" data-chip="INS">МОИ ВЫВОДЫ</button>
       <button class="chip" type="button" data-chip="L3">АВТОБИОГРАФИЯ</button>
       <button class="chip" type="button" data-chip="L4">СОСТОЯНИЕ</button>
       <button class="chip" type="button" data-chip="EMO">Эмоции</button>
@@ -1145,7 +1144,6 @@ function loadMemory(){
     else if(memoryState.chip === 'L2') renderDiary(view);
     else if(memoryState.chip === 'L3') renderAutobiography(view);
     else if(memoryState.chip === 'EMO') renderEmotions(view);
-    else if(memoryState.chip === 'INS') renderInsights(view);
     else if(memoryState.chip === 'SELF') renderSelfModel(view);
     else renderLifeState(view);
     setText($('memoryStatus'), 'обновлено ' + timeOf(Date.now()));
