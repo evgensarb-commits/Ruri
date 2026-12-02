@@ -172,14 +172,14 @@ class RuriLifeWorker(
             // Do not let extraction or consolidation consume provider capacity while a reply waits.
             if (!OfflineQueue.hasPending(root) && !CommanderReplyQueue.hasPending(root)) {
                 FactExtractor.extractIfDue(appContext)
-                if (!OfflineQueue.hasPending(root) && !CommanderReplyQueue.hasPending(root)) {
-                    MemoryConsolidator.consolidateIfDue(appContext)
-                }
-                // Her own bounded reading pass. It runs after the mechanisms above so it can only
-                // use capacity they left, and it stops on its own budget instead of looping.
+                // The 04:00 self-audit derives durable L1 facts from the journal first. L3 then
+                // incorporates both those facts and Ruri's private L2 experiences.
                 if (!OfflineQueue.hasPending(root) && !CommanderReplyQueue.hasPending(root)) {
                     runCatching { ReflectionRunner.runIfDue(appContext) }
                         .onFailure { Log.w("Ruri", "Reflection pass failed; cycle continues", it) }
+                }
+                if (!OfflineQueue.hasPending(root) && !CommanderReplyQueue.hasPending(root)) {
+                    MemoryConsolidator.consolidateIfDue(appContext)
                 }
             }
 
