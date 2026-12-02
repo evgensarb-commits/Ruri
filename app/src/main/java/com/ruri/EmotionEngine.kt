@@ -433,7 +433,7 @@ object EmotionEngine {
         } else {
             sb.append("Это обычная переписка: обязательной ремарки-жеста в начале сообщения не нужно.\n")
         }
-        sb.append("Append exactly one machine-only line at the absolute end, never inside visible prose: EMOTION_DELTA: {\\"joy\\":-2,\\"affection\\":2}. Keys must be English channel names shown above; values are signed numbers. The line is removed before anything is saved or shown.\\n")
+        sb.append("Append exactly one machine-only line at the absolute end, never inside visible prose: EMOTION_DELTA: {\"joy\":-2,\"affection\":2}. Keys must be English channel names shown above; values are signed numbers. The line is removed before anything is saved or shown.\n")
         return sb.toString()
     }
 
