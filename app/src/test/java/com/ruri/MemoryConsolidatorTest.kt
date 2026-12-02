@@ -226,7 +226,9 @@ class AutobiographyRebuildTest {
 
     @Test fun oneOffReminderFactsAreNotBiographicalFacts() {
         assertTrue(MemoryConsolidator.isEphemeralReminderFact("Разбудить меня завтра в 10:00"))
+        assertTrue(MemoryConsolidator.isEphemeralReminderFact("Разбуди меня в 10 утра"))
         assertTrue(MemoryConsolidator.isEphemeralReminderFact("Сделать дела сегодня в 16:00"))
+        assertTrue(MemoryConsolidator.isEphemeralReminderFact("Сделать дела в 16"))
         assertFalse(MemoryConsolidator.isEphemeralReminderFact("Мы вместе работаем над проектом RU-R1"))
     }
 
