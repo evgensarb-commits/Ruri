@@ -17,7 +17,7 @@ object EmotionEngine {
     private fun ch(min: Int, max: Int, base: Int, half: Int) = JSONObject()
         .put("min", min).put("max", max).put("base", base).put("half_life_h", half)
 
-    private fun defaults() = JSONObject().put("schema_version", 2)
+    private fun defaults() = JSONObject().put("schema_version", 3)
         .put("channels", JSONObject()
             .put("joy", ch(0, 100, 50, 6)).put("affection", ch(0, 100, 50, 12))
             .put("anger", ch(0, 100, 10, 3)).put("sadness", ch(0, 100, 20, 8))
