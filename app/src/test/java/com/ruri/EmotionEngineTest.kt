@@ -28,11 +28,11 @@ abstract class EmotionEngineTestBase {
 }
 
 class EmotionClampTest : EmotionEngineTestBase() {
-    @Test fun desireCannotFallBelowConfiguredMinimum() {
+    @Test fun lustCannotFallBelowConfiguredMinimum() {
         val result = EmotionEngine.applyDelta(
-            root, JSONObject().put("desire", -100.0), "test"
+            root, JSONObject().put("lust", -100.0), "test"
         )
-        assertEquals(30.0, result.getJSONObject("after").getDouble("desire"), 0.0)
+        assertEquals(30.0, result.getJSONObject("after").getDouble("lust"), 0.0)
     }
 }
 
@@ -99,6 +99,52 @@ class EmotionTickCoalescingTest : EmotionEngineTestBase() {
     }
 }
 
+class LustMigrationTest : EmotionEngineTestBase() {
+    @Test fun legacyDesireValueAndLexiconMigrateToLustWithoutLosingValue() {
+        val config = JSONObject(FileManager.read(root, "core/emotions.json")).put("schema_version", 2)
+        val channels = config.getJSONObject("channels")
+        channels.put("desire", JSONObject().put("min", 30).put("max", 100).put("base", 30).put("half_life_h", 6))
+        channels.remove("lust")
+        val lexicon = config.getJSONObject("lexicon")
+        lexicon.put("desire", JSONArray().put("пошл").put("секс"))
+        lexicon.remove("lust")
+        FileManager.write(root, "core/emotions.json", config.toString())
+        val state = JSONObject(FileManager.read(root, "memory/emotions.json"))
+        state.getJSONObject("values").put("desire", 78.0).remove("lust")
+        FileManager.write(root, "memory/emotions.json", state.toString())
+
+        EmotionEngine.ensure(root)
+
+        val migratedConfig = JSONObject(FileManager.read(root, "core/emotions.json"))
+        val migratedState = EmotionEngine.readValues(root)
+        assertTrue(migratedConfig.getJSONObject("channels").has("lust"))
+        assertFalse(migratedConfig.getJSONObject("channels").has("desire"))
+        assertTrue(migratedConfig.getJSONObject("lexicon").has("lust"))
+        assertFalse(migratedConfig.getJSONObject("lexicon").has("desire"))
+        assertEquals(78.0, migratedState.getDouble("lust"), 0.0)
+    }
+
+    @Test fun warmCommanderMessagesAndRepliesIncreaseAffection() {
+        val before = EmotionEngine.readValues(root).getDouble("affection")
+        EmotionEngine.onCommanderMessage(root, "Я тебя люблю, Рури", "warm-commander-1")
+        val afterMessage = EmotionEngine.readValues(root).getDouble("affection")
+        EmotionEngine.onCommanderReply(root, "warm-reply-1")
+        val afterReply = EmotionEngine.readValues(root).getDouble("affection")
+        assertTrue(afterMessage > before)
+        assertTrue(afterReply > afterMessage)
+    }
+
+    @Test fun onlyAdultTopicsRaiseLustAndFloorRemainsThirty() {
+        val before = EmotionEngine.readValues(root).getDouble("lust")
+        EmotionEngine.onCommanderMessage(root, "Доброе утро, солнышко", "not-adult-1")
+        assertEquals(before, EmotionEngine.readValues(root).getDouble("lust"), 0.0)
+        EmotionEngine.onCommanderMessage(root, "Хочу пошлую взрослую переписку", "adult-1")
+        assertTrue(EmotionEngine.readValues(root).getDouble("lust") > before)
+        EmotionEngine.applyDelta(root, JSONObject().put("lust", -100.0), "test_floor")
+        assertEquals(30.0, EmotionEngine.readValues(root).getDouble("lust"), 0.0)
+    }
+}
+
 class EmotionLineStripTest : EmotionEngineTestBase() {
     @Test fun serviceLineIsRemovedFromVisibleReply() {
         val raw = "Я немного задумалась.\nEMOTION_DELTA: {\"joy\":-10,\"anger\":15}"
@@ -107,13 +153,23 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
         assertEquals(-10.0, delta?.getDouble("joy") ?: 0.0, 0.0)
         assertEquals(15.0, delta?.getDouble("anger") ?: 0.0, 0.0)
     }
+    @Test fun markerIsRemovedEvenWhenEmbeddedInProseAndLegacyDesireMapsToLust() {
+        val raw = "Привет! EMOTION_DELTA: {\\"desire\\":15,\\"affection\\":4}\\nПродолжение ответа."
+        val (visible, delta) = EmotionEngine.parseAndStrip(raw)
+        assertFalse(visible.contains("EMOTION_DELTA"))
+        assertTrue(visible.contains("Привет!"))
+        assertTrue(visible.contains("Продолжение ответа."))
+        assertEquals(15.0, delta?.getDouble("lust") ?: 0.0, 0.0)
+        assertEquals(4.0, delta?.getDouble("affection") ?: 0.0, 0.0)
+    }
+
 }
 
 class MoodLabelTest : EmotionEngineTestBase() {
     @Test fun moodLabelUsesPriorityRules() {
-        assertEquals("раздражённая", EmotionEngine.moodLabel(JSONObject().put("anger", 61)))
-        assertEquals("томная", EmotionEngine.moodLabel(JSONObject().put("desire", 61)))
-        assertEquals("собранная", EmotionEngine.moodLabel(JSONObject()))
+        assertEquals("angry", EmotionEngine.moodLabel(JSONObject().put("anger", 61)))
+        assertEquals("lustful", EmotionEngine.moodLabel(JSONObject().put("lust", 61)))
+        assertEquals("steady", EmotionEngine.moodLabel(JSONObject()))
     }
 }
 
@@ -183,7 +239,7 @@ class LegacyEmotionMigrationTest : EmotionEngineTestBase() {
         val migratedConfig = JSONObject(FileManager.read(root, "core/emotions.json"))
         val migratedChannels = migratedConfig.getJSONObject("channels")
         val migratedValues = EmotionEngine.readValues(root)
-        assertEquals(2, migratedConfig.getInt("schema_version"))
+        assertEquals(3, migratedConfig.getInt("schema_version"))
         assertFalse(migratedChannels.has("hurt"))
         assertFalse(migratedChannels.has("calm"))
         assertFalse(migratedValues.has("hurt"))
@@ -219,7 +275,7 @@ class EmotionOncePerMessageTest : EmotionEngineTestBase() {
 
         EmotionEngine.onCommanderMessage(root, "Привет, Рури", "commander-message-42")
         val afterRetry = EmotionEngine.readValues(root)
-        for (channel in listOf("fatigue", "boredom", "longing", "desire")) {
+        for (channel in listOf("fatigue", "boredom", "longing", "lust")) {
             assertEquals(afterFirst.getDouble(channel), afterRetry.getDouble(channel), 0.0)
         }
     }
