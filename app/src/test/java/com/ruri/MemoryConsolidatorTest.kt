@@ -177,6 +177,20 @@ class MemoryConsolidatorTest {
     }
 
     @Test
+    fun localFallbackUsesPrivateDiaryExperienceForAutobiography() {
+        val privateThought = "- Я переживала из-за долгой тишины, но постепенно научилась сохранять спокойствие."
+        val summary = MemoryConsolidator.localFactSummary(
+            JSONObject().put("identity", "Рури"),
+            JSONObject(),
+            JSONArray(),
+            privateThought
+        )
+        assertTrue(summary.contains("Мои собственные переживания и опыт"))
+        assertTrue(summary.contains("Я переживала"))
+        assertTrue(summary.contains("Рури"))
+    }
+
+    @Test
     fun diaryEchoesAreStrippedFromAnAlreadyPollutedSummary() {
         val thought = "Я скучала весь вечер и думала, куда он пропал."
         val clean = "Рури — искусственная личность на телефоне Командира."
