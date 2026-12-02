@@ -172,7 +172,8 @@ class ReplyMessageIdThreadIsolationTest {
 class TransportTimeoutTest {
     @Test fun chatAndThinkerShareAProviderReadTimeoutLongEnoughForSlowCompletions() {
         assertEquals(25_000, Transport.CONNECT_TIMEOUT_MS)
-        assertEquals(120_000, Transport.READ_TIMEOUT_MS)
+        assertEquals(0, Transport.READ_TIMEOUT_MS)
+        assertEquals(20_000, Transport.PROBE_READ_TIMEOUT_MS)
         val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
         assertTrue(thinker.contains("connectTimeout = Transport.CONNECT_TIMEOUT_MS"))
         assertTrue(thinker.contains("readTimeout = Transport.READ_TIMEOUT_MS"))
