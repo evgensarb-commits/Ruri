@@ -10,6 +10,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         try {
+            AlarmScheduler.restore(context.applicationContext)
             LifeScheduler.ensurePeriodic(context.applicationContext)
             Thinker.wake(context.applicationContext, "загрузка_телефона")
         } catch (e: Exception) {
