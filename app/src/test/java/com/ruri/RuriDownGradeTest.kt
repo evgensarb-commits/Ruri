@@ -3837,11 +3837,12 @@ class JournalReadScopeTest {
     @Test fun aToolFollowUpKeepsTheCurrentQuestion() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         val fn = engine.substringAfter("internal fun leanFollowup(")
-            .substringBefore("internal fun isActionJson(")
-        // The question must survive, otherwise she answers whatever the tool happened to return.
-        assertTrue(fn.contains("if (lastCommander != null) out.put(lastCommander)"))
-        assertTrue(fn.contains("toolResults.takeLast(6)"))
+            .substringBefore("internal fun sourceUrlsSnapshot(")
+        assertTrue(fn.contains("dialogue.takeLast(24).forEach { out.put(it) }"))
+        assertTrue(fn.contains("extraSystem.takeLast(6).forEach { out.put(it) }"))
+        assertTrue(fn.contains("if (primarySystem != null) out.put(primarySystem)"))
     }
+}
 }
 
 /**
