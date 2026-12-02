@@ -1,0 +1,127 @@
+package com.ruri
+
+import java.nio.file.Files
+import java.time.OffsetDateTime
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NetworkRetryPolicyRegressionTest {
+    @Test fun networkAndVpnHintsAreNeverTerminalDeliveryFailures() {
+        for (kind in listOf("offline", "no_vpn", "network", "timeout", "server", "rate_limit", "empty_response")) {
+            assertFalse("$kind must keep automatic retries", RetryPolicy.isTerminal(kind))
+            assertTrue("$kind must retry", RetryPolicy.autoDelayMs(kind) > 0L)
+        }
+        assertTrue(RetryPolicy.isTerminal("auth"))
+        assertTrue(RetryPolicy.isTerminal("no_key"))
+    }
+
+    @Test fun chatProviderWaitHasNoReadTimeoutButDiagnosticProbesRemainBounded() {
+        assertEquals(0, Transport.READ_TIMEOUT_MS)
+        assertEquals(20_000, Transport.PROBE_READ_TIMEOUT_MS)
+        val chat = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertFalse("the Android online flag must not block a Commander send", chat.contains("if (!NetState.online)"))
+        assertFalse("a stale VPN flag must not reclassify the real provider result",
+            chat.contains("Route.requiresVpn(root) && !NetState.vpn"))
+    }
+
+    @Test fun oldManualRetryNetworkEntriesAreReleasedAfterUpgrade() {
+        val root = Files.createTempDirectory("ruri-retry-migration").toFile()
+        try {
+            FileManager.init(root)
+            val item = JSONObject()
+                .put("message_id", "commander-old-no-vpn")
+                .put("created_at", 10L)
+                .put("attempts", 5)
+                .put("next_attempt_at", 100L)
+                .put("last_error_kind", "no_vpn")
+                .put("manual_retry", true)
+            FileManager.write(root, "memory/commander_reply_queue.json",
+                JSONObject().put("pending", JSONArray().put(item)).toString(2))
+
+            val due = CommanderReplyQueue.nextDue(root, now = 1_000L)
+
+            assertNotNull(due)
+            assertEquals("commander-old-no-vpn", due!!.optString("message_id"))
+            assertFalse(due.optBoolean("manual_retry", true))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}
+
+class AlarmToolProtocolRegressionTest {
+    @Test fun offsetDateTimeIsParsedAsTheSameInstant() {
+        val input = "2099-10-15T10:00:00+02:00"
+        assertEquals(
+            OffsetDateTime.parse(input).toInstant().toEpochMilli(),
+            AlarmScheduler.parseTriggerAt(input)
+        )
+        assertNull(AlarmScheduler.parseTriggerAt("tomorrow at ten"))
+    }
+
+    @Test fun setAlarmIsAnActualAllowedToolAndAcceptsAnOffsetTimestamp() {
+        val at = "2099-10-15T10:00:00+02:00"
+        val action = JSONObject()
+            .put("action", "set_alarm")
+            .put("at", at)
+            .put("label", "Проснуться")
+
+        val parsed = ChatEngine.parseAction(action.toString())
+        assertNotNull(parsed)
+        assertEquals("set_alarm", parsed!!.optString("action"))
+
+        val stripped = ToolLoop.stripActions(action.toString())
+        assertTrue(stripped.third.any { it.optString("action") == "set_alarm" })
+        assertTrue(ChatStyle.alarmToolSection().contains("set_alarm"))
+    }
+
+    @Test fun alarmActionRejectsMissingLabelAndUnknownFields() {
+        val missingLabel = JSONObject()
+            .put("action", "set_alarm")
+            .put("at", "2099-10-15T10:00:00+02:00")
+        assertNull(ChatEngine.parseAction(missingLabel.toString()))
+
+        val extra = JSONObject(missingLabel.toString())
+            .put("label", "Проснуться")
+            .put("arbitrary", true)
+        assertNull(ChatEngine.parseAction(extra.toString()))
+    }
+}
+
+class ChatContextContinuityRegressionTest {
+    @Test fun toolRoundTripPreservesDialogueAndRecallSystemMessages() {
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", "PRIMARY SYSTEM"))
+            .put(JSONObject().put("role", "system").put("content", "RECALL CONTEXT"))
+            .put(JSONObject().put("role", "user").put("content", "Мы обсуждали важную тему"))
+            .put(JSONObject().put("role", "assistant").put("content", "Я помню первый ответ"))
+            .put(JSONObject().put("role", "user").put("content", "[ИНСТРУМЕНТ recall]: найденное воспоминание"))
+            .put(JSONObject().put("role", "assistant").put("content", "{\"action\":\"self_check\"}"))
+
+        val followup = ChatEngine.leanFollowup(messages)
+        val content = (0 until followup.length()).mapNotNull {
+            followup.optJSONObject(it)?.optString("content")
+        }
+
+        assertTrue(content.contains("PRIMARY SYSTEM"))
+        assertTrue(content.contains("RECALL CONTEXT"))
+        assertTrue(content.contains("Мы обсуждали важную тему"))
+        assertTrue(content.contains("Я помню первый ответ"))
+        assertTrue(content.any { it.contains("найденное воспоминание") })
+    }
+
+    @Test fun gyaruVoiceUsesKaomojiAndNoUnicodeEmojiInstruction() {
+        val chat = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue(chat.contains("gyaru"))
+        assertTrue(chat.contains("(^_^;)"))
+        assertTrue(chat.contains("не используй обычные Unicode emoji") || chat.contains("Unicode emoji-пиктограммы"))
+        assertTrue(thinker.contains("gyaru"))
+    }
+}
