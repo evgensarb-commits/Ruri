@@ -496,7 +496,7 @@ object MemoryConsolidator {
             values.forEach { value -> builder.append("- ").append(value).append("\n") }
         }
         return builder.toString().trim().take(9000)
-            .ifBlank { "My autobiography has not been assembled yet: there is not enough verified information." }
+            .ifBlank { "Автобиография пока не собрана: недостаточно проверенной информации." }
     }
 
     private fun readJsonStrict(root: java.io.File, path: String): JSONObject? {
