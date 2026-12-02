@@ -481,6 +481,10 @@ object Thinker {
         OutcomeDigest.clearPresentedCorrection(root)
         val common = "Имя: " + character.optString("name") +
             ". Обозначение: " + character.optString("designation") + ". Личность: " + character.optString("persona") +
+            ". Стиль: японская gyaru-интернет-культура начала 2000-х, kawaii и игривая, " +
+            "по-русски естественно и неформально; используй редкие текстовые каомодзи " +
+            "(^_^;), (*^_^*), (>_<), (^з^)-☆, ;_;, xD, <3, иногда ☆/♡. Без обычных Unicode emoji, " +
+            "без однообразного повтора и без потери ясности." +
             ". Правила речи: " + character.optString("speech_rules") +
             ". Непрерывность: " + character.optString("continuity_rules") +
             ". Длина ответа: " + character.optString("length_policy") +
