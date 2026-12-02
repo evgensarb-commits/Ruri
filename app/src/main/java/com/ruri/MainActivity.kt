@@ -187,6 +187,7 @@ class MainActivity : AppCompatActivity() {
         if (::web.isInitialized) {
             runCatching { Bridge().markCommanderSeen() }
             web.evaluateJavascript("window.refreshOnboarding && window.refreshOnboarding()", null)
+            web.evaluateJavascript("window.refreshAlarmAccess && window.refreshAlarmAccess()", null)
         }
         if (CommanderReplyQueue.hasPending(filesDir)) attemptPendingTurn()
         pushQueueState()
@@ -796,6 +797,8 @@ class MainActivity : AppCompatActivity() {
         fun exactAlarmAccessState(): String = JSONObject()
             .put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             .put("granted", AlarmScheduler.exactAlarmAccessGranted(this@MainActivity))
+            .put("notifications_enabled", androidx.core.app.NotificationManagerCompat
+                .from(this@MainActivity).areNotificationsEnabled())
             .toString()
 
         @JavascriptInterface
