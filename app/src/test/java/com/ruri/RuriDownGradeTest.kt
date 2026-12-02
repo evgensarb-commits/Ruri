@@ -134,25 +134,25 @@ class RouteCanonicalConfigTest {
 
 class RetryPolicyTest {
     @Test fun transientFailuresRetryInTenSeconds() {
-        for (kind in listOf("rate_limit", "server", "timeout", "network", "empty_response",
-            "bad_response", "other")) {
+        for (kind in listOf("rate_limit", "server", "timeout", "network", "offline", "no_vpn",
+            "empty_response", "bad_response", "other")) {
             assertTrue("$kind must be retryable", RetryPolicy.isRetryable(kind))
             assertEquals(10_000L, RetryPolicy.autoDelayMs(kind))
         }
     }
 
     @Test fun terminalFailuresNeverAutoRetry() {
-        for (kind in listOf("no_vpn", "quota", "auth", "no_credits", "forbidden", "region",
-            "bad_request", "no_key", "offline", "config", "refusal")) {
+        for (kind in listOf("quota", "auth", "no_credits", "forbidden", "region",
+            "bad_request", "no_key", "config", "refusal")) {
             assertTrue("$kind must be terminal", RetryPolicy.isTerminal(kind))
             assertEquals(0L, RetryPolicy.autoDelayMs(kind))
         }
     }
 
-    @Test fun attemptCapConvertsTransientIntoManual() {
+    @Test fun transientRetriesDoNotStopAtAnAttemptCap() {
         assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 1))
-        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS - 1))
-        assertEquals(0L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS))
+        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 60))
+        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", Int.MAX_VALUE))
     }
 
     @Test fun explanationsNameTheConcreteProblem() {
@@ -318,12 +318,12 @@ class QueueRetryCadenceTest {
         val root = root()
         try {
             enqueue(root, "m2")
-            val delay = CommanderReplyQueue.recordFailure(root, "m2", "no_vpn", now = 5_000L)
+            val delay = CommanderReplyQueue.recordFailure(root, "m2", "auth", now = 5_000L)
             assertEquals(0L, delay)
             val status = CommanderReplyQueue.status(root, now = 5_000L)
             assertTrue(status.optBoolean("manual_retry"))
-            assertEquals("no_vpn", status.optString("last_error_kind"))
-            assertTrue(status.optString("explanation").contains("VPN"))
+            assertEquals("auth", status.optString("last_error_kind"))
+            assertTrue(status.optString("explanation").contains("401"))
             // Nothing becomes due automatically, ever.
             assertNull(CommanderReplyQueue.nextDue(root, now = 999_999_999L))
             assertNull(CommanderReplyQueue.nextDelayMs(root, now = 5_000L))
@@ -3118,7 +3118,7 @@ class AlwaysWorkingTest {
                 .put("type", "message").put("who", "commander").put("text", "вопрос"))).optString("id")
             CommanderReplyQueue.enqueue(dir, id)
             // Terminal failure: the item waits for the «ПОВТОРИТЬ» button.
-            CommanderReplyQueue.recordFailure(dir, id, "no_vpn")
+            CommanderReplyQueue.recordFailure(dir, id, "auth")
 
             assertTrue("it is still pending", CommanderReplyQueue.hasPending(dir))
             assertFalse("but nothing will be retried automatically",
