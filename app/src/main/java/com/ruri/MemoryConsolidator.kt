@@ -113,9 +113,29 @@ object MemoryConsolidator {
         previousFactCount: Int,
         lastRebuiltAt: Long,
         now: Long
+    ): Boolean = shouldRebuildFromSources(factCount, previousFactCount, -1, -1, lastRebuiltAt, now)
+
+    internal fun shouldRebuildFromSources(
+        factCount: Int,
+        previousFactCount: Int,
+        diaryCount: Int,
+        previousDiaryCount: Int,
+        lastRebuiltAt: Long,
+        now: Long
     ): Boolean {
         if (lastRebuiltAt > 0L && now - lastRebuiltAt < DAY_MS) return false
-        return lastRebuiltAt == 0L || factCount != previousFactCount
+        return lastRebuiltAt == 0L || factCount != previousFactCount ||
+            (diaryCount >= 0 && diaryCount != previousDiaryCount)
+    }
+
+    /** Exclude one-off reminder requests from an enduring self-biography. */
+    internal fun isEphemeralReminderFact(text: String): Boolean {
+        val value = text.lowercase(java.util.Locale.ROOT)
+        val reminder = listOf("разбуд", "будильник", "напомни", "сделать дела", "задачи на", "позвони мне")
+            .any(value::contains)
+        if (!reminder) return false
+        return listOf("сегодня", "завтра", "утром", "вечером", "один раз", "разбудить меня")
+            .any(value::contains) || Regex("[0-2]?[0-9]\\s*[:.]\\s*[0-5][0-9]").containsMatchIn(value)
     }
 
     private fun consolidateLocked(root: java.io.File, force: Boolean): Boolean {
@@ -131,9 +151,14 @@ object MemoryConsolidator {
         }
         val now = System.currentTimeMillis()
         val previousCompressedAt = current.optLong("last_compressed", 0L)
-        if (!force && !shouldRebuildFromFacts(
+        val diaryData = runCatching { readJsonStrict(root, DIARY_PATH) }.getOrNull() ?: JSONObject()
+        val diaryEntries = diaryData.optJSONArray("entries") ?: JSONArray()
+        val diaryCount = diaryData.optLong("total_entries", diaryEntries.length().toLong()).toInt()
+        if (!force && !shouldRebuildFromSources(
                 facts.length(),
                 current.optInt("source_fact_count", -1),
+                diaryCount,
+                current.optInt("source_diary_count", -1),
                 previousCompressedAt,
                 now
             )
@@ -146,9 +171,11 @@ object MemoryConsolidator {
             .mapNotNull { facts.optJSONObject(it) }
             .sortedByDescending { MemoryWeight.weightOf(it) }
         val safeFacts = JSONArray()
-        for (fact in ranked.take(80)) {
+        for (fact in ranked) {
             val text = SecretRedactor.redactText(fact.optString("text"))
             if (text.isBlank() || text.contains(SecretRedactor.PLACEHOLDER)) continue
+            if (isEphemeralReminderFact(text)) continue
+            if (safeFacts.length() >= 80) break
             @Suppress("UNUSED_EXPRESSION")
             safeFacts.put(
                 JSONObject()
@@ -162,14 +189,17 @@ object MemoryConsolidator {
 
         val selfModel = readJsonStrict(root, "memory/self_model.json") ?: JSONObject()
         val character = readJsonStrict(root, "core/character.json") ?: JSONObject()
-        // A malformed diary must never block an autobiography rebuild: it is not an input.
-        val diaryEntries = runCatching {
-            readJsonStrict(root, DIARY_PATH)?.optJSONArray("entries")
-        }.getOrNull() ?: JSONArray()
-        // Heal an L3 that an earlier build polluted with verbatim diary thoughts.
+        // L2 private thoughts are the primary source for Ruri's own lived experiences.
+        val privateThoughts = thoughtEntries(
+            (0 until diaryEntries.length()).mapNotNull { diaryEntries.optJSONObject(it) }
+        ).filter { !Diary.isAddressedToCommander(it.optString("text")) }.takeLast(40)
+        val diaryDigest = privateThoughts.joinToString("\\n") { entry ->
+            "- " + SecretRedactor.redactText(entry.optString("text")).take(320)
+        }
+        // Heal an L3 polluted by verbatim diary thoughts in older builds.
         val healedPrevious = stripDiaryEchoes(current.optString("summary"), diaryEntries)
         val prompt = SecretRedactor.redactText(
-            buildPrompt(healedPrevious, safeFacts, selfModel, character)
+            buildPrompt(healedPrevious, safeFacts, selfModel, character, diaryDigest)
         )
         val modelResult = requestBestModel(root, prompt)
         val summaryText: String
@@ -189,7 +219,7 @@ object MemoryConsolidator {
         } else {
             // No provider: build a factual summary from L1 only. Diary thoughts are never used
             // here, otherwise an offline run would pollute the autobiography again.
-            summaryText = localFactSummary(selfModel, character, safeFacts)
+            summaryText = localFactSummary(selfModel, character, safeFacts, diaryDigest)
             sections = JSONObject()
                 .put("who_i_am", selfModel.optString("identity"))
                 .put("note", "Локальная сводка по фактам L1. Семантическая сборка будет выполнена после появления доступной модели.")
@@ -228,6 +258,7 @@ object MemoryConsolidator {
             // 80) made it differ from facts.length() forever, so a rebuild looked due every single
             // day and spent a model call for nothing.
             .put("source_fact_count", facts.length())
+            .put("source_diary_count", diaryCount)
             .put("used_fact_count", safeFacts.length())
             .put("total_facts", facts.length())
             .put("source_fact_ids", factIds)
