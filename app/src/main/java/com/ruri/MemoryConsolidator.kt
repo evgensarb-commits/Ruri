@@ -413,7 +413,7 @@ object MemoryConsolidator {
             connection = (URL(base + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 15000
-                readTimeout = 25000
+                readTimeout = 0
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")
