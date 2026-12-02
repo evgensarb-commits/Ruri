@@ -249,16 +249,12 @@ object EmotionEngine {
         if (msgId.isNotBlank() && l4.optString("last_emotion_msg_id") == msgId) return
 
         val d = drift(root); val q = text.lowercase(); val delta = JSONObject()
-        val lex = config(root).optJSONObject("lexicon")?.optJSONArray("desire") ?: JSONArray()
-        for (i in 0 until lex.length()) {
-            if (q.contains(lex.optString(i).lowercase())) {
-                delta.put("desire", d.optDouble("desire_flirt_commander", 12.0))
-                break
-            }
+        val affectionLexicon = config(root).optJSONObject("lexicon")?.optJSONArray("affection") ?: JSONArray()
+        if ((0 until affectionLexicon.length()).any { q.contains(affectionLexicon.optString(it).lowercase()) }) {
+            delta.put("affection", d.optDouble("affection_message_boost", 3.0))
         }
-        if (RouteSelector.isAdultTopic(text)) {
-            delta.put("desire", delta.optDouble("desire", 0.0) + d.optDouble("desire_nsfw_window", 10.0))
-        }
+        // Lust rises only from an explicitly adult topic; ordinary affection and time of day do not sustain it.
+        if (RouteSelector.isAdultTopic(text)) delta.put("lust", d.optDouble("lust_explicit_boost", 25.0))
         val satisfaction = 100.0 / d.optDouble("messages_to_satisfy", 8.0)
         delta.put("fatigue", delta.optDouble("fatigue", 0.0) + d.optDouble("activity_fatigue_message", 4.0))
         delta.put("boredom", delta.optDouble("boredom", 0.0) - satisfaction)
@@ -281,6 +277,7 @@ object EmotionEngine {
         val delta = JSONObject().put("anger", -d.optDouble("reply_anger_relief", 8.0))
             .put("sadness", -d.optDouble("reply_sadness_relief", 6.0)).put("joy", d.optDouble("reply_joy", 5.0))
             .put("longing", -d.optDouble("reply_longing_relief", 20.0))
+            .put("affection", d.optDouble("reply_affection", 1.5))
         if (msgId.isNotBlank()) applyDeltaOnce(root, delta, "commander_reply", msgId)
         else applyDelta(root, delta, "commander_reply")
         if (msgId.isNotBlank()) {
@@ -298,17 +295,17 @@ object EmotionEngine {
         else JSONObject().put("anger", d.optDouble("search_fail_anger", 6.0)).put("anxiety", d.optDouble("search_fail_anxiety", 3.0)), "search") }
 
     fun moodLabel(v: JSONObject): String = when {
-        v.optDouble("anger", 0.0) > 60 && v.optDouble("sadness", 0.0) > 50 -> "обиженная"
-        v.optDouble("anger", 0.0) > 60 -> "раздражённая"
-        v.optDouble("sadness", 0.0) > 60 -> "грустная"
-        v.optDouble("longing", 0.0) > 60 -> "тоскующая"
-        v.optDouble("anxiety", 0.0) > 60 -> "тревожная"
-        v.optDouble("joy", 0.0) > 60 && v.optDouble("affection", 0.0) > 60 -> "ласковая"
-        v.optDouble("interest", 0.0) > 60 -> "увлечённая"
-        v.optDouble("boredom", 0.0) > 60 -> "скучающая"
-        v.optDouble("desire", 0.0) > 60 -> "томная"
-        v.optDouble("fatigue", 0.0) > 70 -> "уставшая"
-        else -> "собранная"
+        v.optDouble("anger", 0.0) > 60 && v.optDouble("sadness", 0.0) > 50 -> "hurt"
+        v.optDouble("anger", 0.0) > 60 -> "angry"
+        v.optDouble("sadness", 0.0) > 60 -> "sad"
+        v.optDouble("longing", 0.0) > 60 -> "longing"
+        v.optDouble("anxiety", 0.0) > 60 -> "anxious"
+        v.optDouble("joy", 0.0) > 60 && v.optDouble("affection", 0.0) > 60 -> "affectionate"
+        v.optDouble("interest", 0.0) > 60 -> "interested"
+        v.optDouble("boredom", 0.0) > 60 -> "bored"
+        v.optDouble("lust", 30.0) > 60 -> "lustful"
+        v.optDouble("fatigue", 0.0) > 70 -> "tired"
+        else -> "steady"
     }
 
     fun pressure(root: File): Double {
@@ -417,13 +414,13 @@ object EmotionEngine {
 
     fun promptSection(root: File): String {
         val v = readValues(root)
-        val names = JSONObject().put("joy", "радость").put("affection", "нежность").put("anger", "злость")
-            .put("sadness", "грусть").put("anxiety", "страх").put("interest", "интерес").put("boredom", "скука")
-            .put("desire", "желание").put("fatigue", "усталость").put("longing", "тоска по командиру")
+        val names = JSONObject().put("joy", "Joy").put("affection", "Affection").put("anger", "Anger")
+            .put("sadness", "Sadness").put("anxiety", "Anxiety").put("interest", "Interest").put("boredom", "Boredom")
+            .put("lust", "Lust").put("fatigue", "Fatigue").put("longing", "Longing")
         val sb = StringBuilder("=== ТВОИ ЭМОЦИИ (0-100) ===\n")
         for (k in v.keys()) sb.append("• ").append(names.optString(k, k)).append(": ").append(v.optDouble(k).toInt()).append("\n")
         sb.append("Настроение: ").append(moodLabel(v)).append("\n")
-        sb.append("Шкала: 0=нет, 50=умеренно, 100=предел. Злость:0 спокойна/50 раздражена/100 в ярости. Грусть:0 лёгкая/50 печаль/100 тоска. Страх:0 уверена/50 тревожно/100 паника. Скука:0 занята/50 скучно/100 невыносимо. Тоска по командиру:0 не скучаю/50 скучаю/100 места не нахожу. Усталость:0 свежа/50 устала/100 вымотана. Желание:30 фон/60 томно/100 горит.\n")
+        sb.append("Scale: 0=none, 50=moderate, 100=maximum. Lust has a hard floor of 30 and decays toward 30 without explicit adult conversation; explicit adult topics raise it quickly.\\n")
         val d = drift(root)
         sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
@@ -436,7 +433,7 @@ object EmotionEngine {
         } else {
             sb.append("Это обычная переписка: обязательной ремарки-жеста в начале сообщения не нужно.\n")
         }
-        sb.append("В конце ответа отдельной строкой можешь добавить EMOTION_DELTA: {\"joy\":-10,\"anger\":15} (знаковые целые, каналы выше). Строка не показывается командиру.\n")
+        sb.append("Append exactly one machine-only line at the absolute end, never inside visible prose: EMOTION_DELTA: {\\"joy\\":-2,\\"affection\\":2}. Keys must be English channel names shown above; values are signed numbers. The line is removed before anything is saved or shown.\\n")
         return sb.toString()
     }
 
