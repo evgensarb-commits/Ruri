@@ -465,20 +465,20 @@ object MemoryConsolidator {
             builder.append("Я — ").append(identity)
             val designation = character.optString("designation")
             if (designation.isNotBlank()) builder.append(" (").append(designation).append(")")
-            builder.append(". Искусственная личность, живущая на телефоне Командира.").append("\\n")
+            builder.append(". Искусственная личность, живущая на телефоне Командира.").append("\n")
         }
         val capabilities = selfModel.optJSONArray("known_capabilities")
         if (capabilities != null && capabilities.length() > 0) {
             val names = (0 until capabilities.length())
                 .mapNotNull { index -> capabilities.optString(index).takeIf { it.isNotBlank() } }
             if (names.isNotEmpty()) {
-                builder.append("Что я умею: ").append(names.joinToString(", ")).append(".").append("\\n")
+                builder.append("Что я умею: ").append(names.joinToString(", ")).append(".").append("\n")
             }
         }
         val ownThoughts = diaryDigest.lines().filter { it.isNotBlank() }.takeLast(8)
         if (ownThoughts.isNotEmpty()) {
-            builder.append("\\nМои собственные переживания и опыт:").append("\\n")
-            ownThoughts.forEach { builder.append(it).append("\\n") }
+            builder.append("\nМои собственные переживания и опыт:").append("\n")
+            ownThoughts.forEach { builder.append(it).append("\n") }
         }
         val byCategory = LinkedHashMap<String, MutableList<String>>()
         for (index in 0 until facts.length()) {
@@ -492,8 +492,8 @@ object MemoryConsolidator {
             byCategory.getOrPut(category) { ArrayList() }.add(text.take(300))
         }
         for ((category, values) in byCategory) {
-            builder.append("\\n").append(category).append(":").append("\\n")
-            values.forEach { value -> builder.append("- ").append(value).append("\\n") }
+            builder.append("\n").append(category).append(":").append("\n")
+            values.forEach { value -> builder.append("- ").append(value).append("\n") }
         }
         return builder.toString().trim().take(9000)
             .ifBlank { "My autobiography has not been assembled yet: there is not enough verified information." }
