@@ -793,6 +793,26 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun exactAlarmAccessState(): String = JSONObject()
+            .put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            .put("granted", AlarmScheduler.exactAlarmAccessGranted(this@MainActivity))
+            .toString()
+
+        @JavascriptInterface
+        fun requestExactAlarmAccess(): String {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    !AlarmScheduler.exactAlarmAccessGranted(this@MainActivity)) {
+                    startActivity(Intent(
+                        Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:$packageName")
+                    ))
+                }
+                "OK"
+            } catch (e: Exception) { "ERROR: " + (e.message ?: "exact alarm settings unavailable") }
+        }
+
+        @JavascriptInterface
         fun read(path: String): String = when (path.replace('\\', '/').trimStart('/')) {
             "core/config.json" -> readPublicRuntimeConfig()
             "core/secrets.enc.json" -> ""
