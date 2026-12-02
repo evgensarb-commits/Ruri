@@ -88,7 +88,20 @@ object ReflectionPass {
             bounded.add(entry)
         }
 
-        val candidates = runCatching { derive(bounded) }.getOrDefault(emptyList())
+        // A provider failure must not advance the cursor: otherwise a network outage at the
+        // nightly audit silently marks unread journal events as processed.
+        val candidates = try {
+            derive(bounded)
+        } catch (error: Exception) {
+            return PassResult(
+                readEvents = 0,
+                written = 0,
+                skipped = 0,
+                nextOffset = start,
+                exhausted = false,
+                reason = "derivation failed: ${error.javaClass.simpleName}"
+            )
+        }
         var written = 0
         var skipped = 0
         for (candidate in candidates) {
