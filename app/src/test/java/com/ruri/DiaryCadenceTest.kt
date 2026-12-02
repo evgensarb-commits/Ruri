@@ -85,12 +85,12 @@ class DiaryCadenceTest {
         val initiativeOnlyThought = thinker.substringAfter("if (initiative && effective != \"write\") {")
             .substringBefore("if (effective == \"veto\")")
         assertTrue("initiative thoughts must bypass the routine cadence",
-            initiativeOnlyThought.contains("bypassCadence = initiative || notificationWake"))
+            initiativeOnlyThought.contains("bypassCadence = true"))
 
         val initiativeChat = thinker.substringAfter("if (publishesToChat(initiative, effective)) {")
             .substringBefore("} else {")
         assertTrue("initiative messages published to chat must also reach L2",
-            initiativeChat.contains("bypassCadence = initiative || notificationWake"))
+            initiativeChat.contains("bypassCadence = true"))
     }
 
     @Test
