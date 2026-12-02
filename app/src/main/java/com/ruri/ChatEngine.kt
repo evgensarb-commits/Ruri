@@ -563,7 +563,6 @@ object ChatEngine {
             ChatStyle.architectureSection() +
             ChatStyle.appearanceForMode(root) +
             ChatStyle.memorySelfServiceSection() +
-            ChatStyle.pendingInsightsSection(root) +
             // The ceiling goes into the prompt so she knows her room and decides the length.
             ChatStyle.chatDirective(
                 root, commanderText,
