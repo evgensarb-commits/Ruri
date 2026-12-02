@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +43,12 @@ object AlarmScheduler {
             ?: return ScheduleResult(false, message = "Служба будильников ещё не инициализирована")
         if (triggerAt <= System.currentTimeMillis() + 5_000L) {
             return ScheduleResult(false, message = "Время будильника должно быть в будущем")
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return ScheduleResult(
+                false,
+                message = "Android заблокировал уведомления Рури. Разреши уведомления приложения в настройках Android, затем попроси поставить будильник ещё раз."
+            )
         }
         val safeLabel = SecretRedactor.redactText(label.trim()).take(160)
         if (safeLabel.isBlank()) return ScheduleResult(false, message = "Нужно указать, о чём напомнить")
