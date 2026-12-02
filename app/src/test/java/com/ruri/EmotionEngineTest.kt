@@ -153,8 +153,9 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
         assertEquals(-10.0, delta?.getDouble("joy") ?: 0.0, 0.0)
         assertEquals(15.0, delta?.getDouble("anger") ?: 0.0, 0.0)
     }
+
     @Test fun markerIsRemovedEvenWhenEmbeddedInProseAndLegacyDesireMapsToLust() {
-        val raw = "Привет! EMOTION_DELTA: {\\"desire\\":15,\\"affection\\":4}\\nПродолжение ответа."
+        val raw = "Привет! EMOTION_DELTA: {\"desire\":15,\"affection\":4}\nПродолжение ответа."
         val (visible, delta) = EmotionEngine.parseAndStrip(raw)
         assertFalse(visible.contains("EMOTION_DELTA"))
         assertTrue(visible.contains("Привет!"))
@@ -162,7 +163,6 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
         assertEquals(15.0, delta?.getDouble("lust") ?: 0.0, 0.0)
         assertEquals(4.0, delta?.getDouble("affection") ?: 0.0, 0.0)
     }
-
 }
 
 class MoodLabelTest : EmotionEngineTestBase() {
