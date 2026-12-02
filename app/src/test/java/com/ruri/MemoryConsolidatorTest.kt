@@ -224,6 +224,26 @@ class AutobiographyRebuildTest {
         assertFalse(MemoryConsolidator.shouldRebuildFromFacts(7, 7, now - day * 3, now))
     }
 
+    @Test fun oneOffReminderFactsAreNotBiographicalFacts() {
+        assertTrue(MemoryConsolidator.isEphemeralReminderFact("Разбудить меня завтра в 10:00"))
+        assertTrue(MemoryConsolidator.isEphemeralReminderFact("Сделать дела сегодня в 16:00"))
+        assertFalse(MemoryConsolidator.isEphemeralReminderFact("Мы вместе работаем над проектом RU-R1"))
+    }
+
+    @Test fun newPrivateDiaryEntriesCanTriggerTheDailyAutobiographyRebuild() {
+        val now = 10L * day
+        assertTrue(MemoryConsolidator.shouldRebuildFromSources(
+            factCount = 5, previousFactCount = 5,
+            diaryCount = 12, previousDiaryCount = 8,
+            lastRebuiltAt = now - day * 2, now = now
+        ))
+        assertFalse(MemoryConsolidator.shouldRebuildFromSources(
+            factCount = 5, previousFactCount = 5,
+            diaryCount = 12, previousDiaryCount = 12,
+            lastRebuiltAt = now - day * 2, now = now
+        ))
+    }
+
     @Test fun manualRebuildIsExposedToTheInterface() {
         val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
         assertTrue(activity.contains("fun rebuildAutobiography("))
@@ -233,7 +253,7 @@ class AutobiographyRebuildTest {
         assertTrue(html.contains("rebuildAutobiography"))
     }
 
-    @Test fun forcedRebuildWritesAFactualSummaryWithoutDiaryText() {
+    @Test fun autobiographyIncludesRurisOwnExperienceButFiltersOneOffReminders() {
         val dir = Files.createTempDirectory("ruri-l3-rebuild").toFile()
         try {
             FileManager.init(dir)
@@ -247,7 +267,11 @@ class AutobiographyRebuildTest {
             FileManager.write(dir, "memory/L1_facts.json", JSONObject()
                 .put("facts", JSONArray()
                     .put(JSONObject().put("id", "f1")
-                        .put("text", "Командир разрабатывает проект RU-R1").put("category", "проекты")))
+                        .put("text", "Командир разрабатывает проект RU-R1").put("category", "projects"))
+                    .put(JSONObject().put("id", "f2")
+                        .put("text", "Разбудить меня завтра в 10:00").put("category", "reminder"))
+                    .put(JSONObject().put("id", "f3")
+                        .put("text", "Сделать дела сегодня в 16:00").put("category", "reminder")))
                 .toString(2))
             // A polluted summary from an earlier build.
             FileManager.write(dir, "memory/L3_summary.json", JSONObject()
@@ -261,7 +285,7 @@ class AutobiographyRebuildTest {
             val summary = JSONObject(FileManager.read(dir, "memory/L3_summary.json"))
             val text = summary.optString("summary")
             assertTrue("facts must be present", text.contains("RU-R1"))
-            assertFalse("diary prose must not survive", text.contains("скучала"))
+            assertTrue("Ruri’s own experience belongs in her autobiography", text.contains("скучала"))
             assertEquals("local_facts_only", summary.optString("method"))
             assertTrue(summary.optBoolean("rebuilt_manually"))
             assertEquals(1, summary.optInt("source_fact_count"))
