@@ -4209,4 +4209,3 @@ class SceneWritingTest {
         assertTrue("and must not be a metaphor", !joined.contains("волна удовольствия"))
     }
 }
-}
