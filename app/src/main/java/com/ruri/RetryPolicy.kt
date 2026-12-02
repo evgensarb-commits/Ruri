@@ -3,16 +3,16 @@ package com.ruri
 /**
  * Decides how a failed request is treated.
  *
- * Temporary failures are retried automatically every [AUTO_RETRY_DELAY_MS]; the delay is
- * persisted in [CommanderReplyQueue] so it survives process death and Doze. Terminal
- * failures are never retried automatically — only the «ПОВТОРИТЬ» button in the chat can
- * trigger another attempt, because waiting cannot fix them.
+ * Transient transport failures (including network, offline, VPN and timeouts) are retried
+ * every [AUTO_RETRY_DELAY_MS] without an attempt cap; the delay is persisted in the queue.
+ * Auth, missing-key, quota and invalid-request failures remain manual because retrying cannot
+ * fix configuration or account state.
  */
 object RetryPolicy {
     /** Automatic retry cadence for transient failures. */
     const val AUTO_RETRY_DELAY_MS = 10_000L
 
-    /** After this many transient failures the app stops retrying and waits for the button. */
+    /** Compatibility sentinel; transient errors do not stop at an attempt limit. */
     const val MAX_AUTO_ATTEMPTS = Int.MAX_VALUE
 
     /** Failures where another attempt cannot succeed until a human changes something. */
@@ -70,9 +70,9 @@ object RetryPolicy {
             "no_key" ->
                 "Не задан API-ключ провайдера. Открой «Настройки» → «Подключение» и вставь ключ для выбранной модели."
             "offline" ->
-                "Android сообщает, что интернета нет. Включи сеть — запрос уйдёт, как только связь появится."
+                "Фактический запрос к провайдеру не прошёл из-за сети. Проверю соединение и повторю автоматически через 10 секунд."
             "no_vpn" ->
-                "Gemma MeroMero доступна только через VPN. Включи VPN и нажми «ПОВТОРИТЬ»: без туннеля провайдер не ответит."
+                "Провайдер сообщил о проблеме доступа через VPN. Повторю запрос автоматически через 10 секунд; при постоянной ошибке проверь VPN-туннель."
             "auth" ->
                 "Провайдер отклонил ключ (HTTP 401). Ключ неверный или отозван — проверь его у провайдера и сохрани заново."
             "no_credits" ->
