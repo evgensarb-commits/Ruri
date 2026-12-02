@@ -83,8 +83,15 @@ object EmotionEngine {
             cfg.put("fatigue_reset_v1", true)
         }
         val dd = def.optJSONObject("drift"); val cd = cfg.optJSONObject("drift") ?: JSONObject().also { cfg.put("drift", it) }
+        val legacyLustBoost = maxOf(cd.optDouble("desire_flirt_commander", 0.0), cd.optDouble("desire_nsfw_window", 0.0))
+        if (!cd.has("lust_explicit_boost")) cd.put("lust_explicit_boost", maxOf(25.0, legacyLustBoost))
+        if (!cd.has("affection_message_boost")) cd.put("affection_message_boost", 3.0)
+        if (!cd.has("reply_affection")) cd.put("reply_affection", 1.5)
+        listOf("desire_flirt_commander", "desire_evening_per_h", "desire_from_affection_per_h", "desire_nsfw_window").forEach { cd.remove(it) }
         for (k in dd.keys()) if (!cd.has(k)) cd.put(k, dd.get(k))
         val dl = def.optJSONObject("lexicon"); val cl = cfg.optJSONObject("lexicon") ?: JSONObject().also { cfg.put("lexicon", it) }
+        if (!cl.has("lust") && cl.has("desire")) cl.put("lust", cl.optJSONArray("desire") ?: JSONArray())
+        cl.remove("desire")
         for (k in dl.keys()) { val arr = cl.optJSONArray(k) ?: JSONArray().also { cl.put(k, it) }; val da = dl.optJSONArray(k)
             for (i in 0 until da.length()) { val w = da.optString(i); var found = false
                 for (j in 0 until arr.length()) if (arr.optString(j) == w) found = true
@@ -203,9 +210,6 @@ object EmotionEngine {
                 delta.put("longing", growth)
             }
             val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            if (hour in 20..23 || hour in 0..4) delta.put("desire", d.optDouble("desire_evening_per_h", 1.5) * dtH)
-            if (readValues(root).optDouble("affection", 0.0) > 70.0)
-                delta.put("desire", delta.optDouble("desire", 0.0) + d.optDouble("desire_from_affection_per_h", 1.0) * dtH)
         }
         if (delta.length() > 0) applyDelta(root, delta, "life")
         val s2 = readState(root)
