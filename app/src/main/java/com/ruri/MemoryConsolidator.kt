@@ -134,8 +134,13 @@ object MemoryConsolidator {
         val reminder = listOf("разбуд", "будильник", "напомни", "сделать дела", "задачи на", "позвони мне")
             .any(value::contains)
         if (!reminder) return false
-        return listOf("сегодня", "завтра", "утром", "вечером", "один раз", "разбудить меня")
-            .any(value::contains) || Regex("[0-2]?[0-9]\\s*[:.]\\s*[0-5][0-9]").containsMatchIn(value)
+        return listOf(
+            "сегодня", "завтра", "утром", "утра", "вечером", "вечера",
+            "один раз", "разбудить меня", "разбуди меня"
+        ).any(value::contains) ||
+            Regex("(?iu)(?<![\\\\p{L}\\\\p{N}])в\\\\s*\\\\d{1,2}(?:[:.]\\\\d{2})?(?![\\\\p{L}\\\\p{N}])")
+                .containsMatchIn(value) ||
+            Regex("[0-2]?[0-9]\\\\s*[:.]\\\\s*[0-5][0-9]").containsMatchIn(value)
     }
 
     private fun consolidateLocked(root: java.io.File, force: Boolean): Boolean {
