@@ -647,12 +647,15 @@ object ChatEngine {
         val recalled = runCatching {
             MemoryRetriever.recall(root, history.last().optString("content"), limit = 3)
         }.getOrDefault("")
-        if (recalled.isNotBlank()) {
-            messages.put(JSONObject().put("role", "system").put("content",
-                "Ассоциативно найденные воспоминания. Используй их, если они относятся к вопросу. " +
-                    "Не выдавай предположения за точные воспоминания; при необходимости обозначай неопределённость.\n" +
-                    recalled))
-        }
+        messages.put(JSONObject().put("role", "system").put("content",
+            "ПАМЯТЬ И ИНСТРУМЕНТ recall. В этом запросе уже есть недавний диалог и сжатая " +
+                "долговременная память. Не вызывай recall просто «на всякий случай». Используй " +
+                "его только если ответ зависит от более старого эпизода или детали, которой нет " +
+                "в истории и переданных фактах. Перед вызовом сформулируй конкретный пробел, " +
+                "который он закрывает; query должен искать именно это. Сопоставляй результаты " +
+                "с текущим вопросом и никогда не отвечай на старую запись из журнала как на " +
+                "новое сообщение. Если информации достаточно — отвечай без инструмента.\\n" +
+                (if (recalled.isBlank()) "Дополнительных ассоциативных совпадений нет." else recalled)))
         val assistantHistoryCount = history.count { it.optString("role") == "assistant" }
         // In a scene the leading starred block IS the pose. Stripping it from older replies — which
         // is right in ordinary chat, where the gesture is only noise — deleted the body positions
