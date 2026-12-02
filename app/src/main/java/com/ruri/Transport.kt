@@ -15,7 +15,8 @@ import java.net.URL
  */
 object Transport {
     const val CONNECT_TIMEOUT_MS = 25_000
-    const val READ_TIMEOUT_MS = 120_000
+    const val READ_TIMEOUT_MS = 0
+    const val PROBE_READ_TIMEOUT_MS = 20_000
 
     sealed class Result {
         abstract val stages: JSONArray
@@ -164,13 +165,13 @@ object Transport {
             stageAt = System.nanoTime()
             val content = runCatching {
                 JSONObject(text).getJSONArray("choices").getJSONObject(0)
-                    .getJSONObject("message").getString("content").trim()
+                    .getJSONObject("message").optString("content").trim()
             }.getOrElse {
                 addStage(stages, "PARSE", false, elapsed(stageAt), "нет choices[0].message.content")
                 return Result.Failure("bad_response", code, apiMessage(text), stages, elapsed(startedAt))
             }
 
-            if (content.isBlank()) {
+            if (content.isBlank() || content.equals("null", ignoreCase = true) || content == "(null)") {
                 addStage(stages, "PARSE", false, elapsed(stageAt), "пустой message.content")
                 return Result.Failure("empty_response", code, "пустой текст ответа", stages, elapsed(startedAt))
             }
@@ -245,7 +246,7 @@ object Transport {
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                readTimeout = PROBE_READ_TIMEOUT_MS
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
@@ -322,7 +323,7 @@ object Transport {
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                readTimeout = PROBE_READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")
