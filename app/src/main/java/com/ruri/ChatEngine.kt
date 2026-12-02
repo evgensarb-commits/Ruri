@@ -563,6 +563,7 @@ object ChatEngine {
             ChatStyle.architectureSection() +
             ChatStyle.appearanceForMode(root) +
             ChatStyle.memorySelfServiceSection() +
+            ChatStyle.alarmToolSection() +
             // The ceiling goes into the prompt so she knows her room and decides the length.
             ChatStyle.chatDirective(
                 root, commanderText,
@@ -1007,6 +1008,7 @@ object ChatEngine {
             "read_url" -> setOf("action", "url")
             "read_document" -> setOf("action", "name", "page")
             "look_at_image" -> setOf("action", "name")
+            "set_alarm" -> setOf("action", "at", "label")
             else -> return null
         }
         val keys = action.keys()
@@ -1050,6 +1052,11 @@ object ChatEngine {
             }
             "look_at_image" -> {
                 if (action.optString("name").isBlank() || action.optString("name").length > 160) return null
+            }
+            "set_alarm" -> {
+                if (action.optString("label").trim().length !in 1..160) return null
+                val at = AlarmScheduler.parseTriggerAt(action.optString("at")) ?: return null
+                if (at <= System.currentTimeMillis() + 5_000L) return null
             }
             "self_check" -> Unit
         }
@@ -1197,6 +1204,12 @@ object ChatEngine {
                             if (text == null) false to reason else true to text
                         }
                     }
+                }
+                "set_alarm" -> {
+                    val at = AlarmScheduler.parseTriggerAt(params.optString("at"))
+                        ?: return false to "Не удалось разобрать дату и время будильника. Нужен ISO-8601 с часовым поясом."
+                    val result = AlarmScheduler.schedule(root, at, params.optString("label"))
+                    result.success to result.message
                 }
                 else -> false to "Неизвестное действие"
             }
