@@ -450,8 +450,8 @@ object MemoryConsolidator {
     /**
      * Offline autobiography: facts and self-knowledge only.
      *
-     * Deliberately ignores diary text — an automatic run without a provider must never be able
-     * to turn L3 into a transcript of moods.
+     * Includes only a short digest of private first-person experiences, not verbatim diary entries;
+     * one-off reminder facts are filtered before they reach the autobiography.
      */
     internal fun localFactSummary(
         selfModel: JSONObject,
