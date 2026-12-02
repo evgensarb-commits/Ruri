@@ -74,8 +74,8 @@ object CommanderReplyQueue {
     /**
      * Is there anything the app will retry on its own?
      *
-     * A message parked for a manual retry (terminal provider failure, or 60 attempts spent) stays
-     * in `pending` until the Commander presses the button. Treating that as "busy" suspended her
+     * A message parked for manual retry after a terminal provider/account failure stays
+     * in `pending` until the Commander changes the underlying issue and presses the button. Treating that as "busy" suspended her
      * diary, her initiative and the next message as well — she went silent indefinitely.
      */
     fun hasAutoRetryPending(root: File): Boolean = synchronized(lock) {
@@ -169,8 +169,8 @@ object CommanderReplyQueue {
      * Records a failed attempt and schedules the next one.
      *
      * Transient failures are retried every ten seconds ([RetryPolicy.AUTO_RETRY_DELAY_MS]).
-     * Terminal failures (no VPN, exhausted token quota, rejected key, no credits) set
-     * `manual_retry`, so nothing is scheduled: only the «ПОВТОРИТЬ» button resumes the turn.
+     * Terminal failures (rejected key, exhausted quota, invalid request) set `manual_retry`.
+     * Transient network and VPN errors always retain automatic retry.
      */
     fun recordFailure(
         root: File,
