@@ -341,9 +341,20 @@ object Thinker {
             mode == "pure_autonomy" -> "think"
             else -> "write"
         }
+        // An initiative was drafted as a message to the Commander. If she decides to keep it
+        // private or also copy it into L2, rewrite it as a separate first-person inner thought;
+        // never mirror the public/direct-address text into her diary.
+        val privateDiaryThought = if (initiative) {
+            rewritePrivateDiaryThought(root, models, successfulRouteId, safeReply)
+        } else safeReply.takeIf { !Diary.isAddressedToCommander(it) }
+
         if (initiative && effective != "write") {
-            val body = safeReply.ifBlank { cleanedReply }
-            Diary.append(root, body, reason, emotion, "thought", bypassCadence = initiative || notificationWake)
+            if (!privateDiaryThought.isNullOrBlank()) {
+                Diary.append(root, privateDiaryThought, reason, emotion, "thought", bypassCadence = true)
+            } else {
+                appendEvent(root, "diary_thought_rejected", JSONObject()
+                    .put("reason", "initiative_private_rewrite_failed"))
+            }
             if (effective == "veto") appendEvent(root, "initiative_vetoed",
                 JSONObject().put("reason", decision.ifBlank { "veto_without_reason" }))
             state.put("last_thought", now)
@@ -357,9 +368,10 @@ object Thinker {
                 // A previous worker may already have published this exact initiative. Repair a
                 // missing diary copy, but do not create another chat bubble or notification.
                 runCatching {
-                    if (!Diary.isDuplicate(root, safeReply, "thought")) {
+                    val privateText = privateDiaryThought
+                    if (!privateText.isNullOrBlank() && !Diary.isDuplicate(root, privateText, "thought")) {
                         Diary.append(
-                            root, safeReply, reason, emotion, "thought",
+                            root, privateText, reason, emotion, "thought",
                             listOf(duplicateMessageId), bypassCadence = true
                         )
                     }
@@ -384,8 +396,13 @@ object Thinker {
                 root, "ruri", safeReply, now, ChatEngine.sourceUrlsSnapshot(), successfulRouteId
             )
             runCatching {
-                if (!Diary.isDuplicate(root, safeReply, "thought")) {
-                    Diary.append(root, safeReply, reason, emotion, "thought", listOf(messageId), bypassCadence = initiative || notificationWake)
+                val privateText = privateDiaryThought
+                if (!privateText.isNullOrBlank() && !Diary.isDuplicate(root, privateText, "thought")) {
+                    Diary.append(root, privateText, reason, emotion, "thought", listOf(messageId), bypassCadence = true)
+                } else if (privateText.isNullOrBlank()) {
+                    appendEvent(root, "diary_thought_rejected", JSONObject()
+                        .put("reason", "initiative_private_rewrite_failed")
+                        .put("message_id", messageId))
                 }
             }
             messageId
@@ -397,7 +414,11 @@ object Thinker {
                 persistStatePreservingTurnInFlight(root, state, baselineState)
                 return
             }
-            Diary.append(root, safeReply, reason, emotion, "thought", bypassCadence = notificationWake)
+            if (!privateDiaryThought.isNullOrBlank()) {
+                Diary.append(root, privateDiaryThought, reason, emotion, "thought", bypassCadence = notificationWake)
+            } else {
+                appendEvent(root, "diary_thought_rejected", JSONObject().put("reason", "direct_address"))
+            }
             // A diary entry has no chat message id; an empty id is what Receipts expects here.
             ""
         }
@@ -416,6 +437,36 @@ object Thinker {
         persistStatePreservingTurnInFlight(root, state, baselineState)
         val stillInFlight = ChatEngine.turnInFlight(root, System.currentTimeMillis())
         if (!inFlight && !stillInFlight) Notifier.thought(ctx, safeReply, notificationMessageId)
+    }
+
+    private fun rewritePrivateDiaryThought(
+        root: File,
+        models: JSONArray,
+        routeId: String,
+        publicText: String
+    ): String? {
+        val model = (0 until models.length()).mapNotNull { models.optJSONObject(it) }
+            .firstOrNull { it.optString("id") == routeId } ?: models.optJSONObject(0) ?: return null
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content",
+                "Преобразуй публичную реплику Рури в отдельную приватную запись дневника. " +
+                    "Пиши от первого лица о собственных чувствах, переживаниях и выводах Рури. " +
+                    "Это НЕ сообщение и НЕ ответ собеседнику. Не обращайся к читателю; запрещены " +
+                    "ты, тебе, тебя, твой, твоя, Командир и повелительные обращения. Если упоминается " +
+                    "Командир, говори о нём в третьем лице (он/ему/его). Не копируй публичную реплику " +
+                    "дословно. 1–3 законченных предложения. Только текст, без JSON и служебных строк."))
+            .put(JSONObject().put("role", "user").put("content", publicText))
+        val raw = runCatching {
+            requestModel(model, messages, root, routeId, REWRITE_TOKENS) {}
+        }.getOrNull() ?: return null
+        val (withoutDecision, _) = EmotionEngine.parseInitiativeDecision(raw)
+        val (withoutEmotion, _) = EmotionEngine.parseAndStrip(withoutDecision)
+        val text = SecretRedactor.redactText(ToolLoop.stripActions(withoutEmotion).first.trim())
+        return text.takeIf {
+            it.isNotBlank() &&
+                !Diary.isAddressedToCommander(it) &&
+                !ChatStyle.looksLikeRoleplayPost(it)
+        }
     }
 
     private fun buildPrompt(ctx: Context, root: File, state: JSONObject, reason: String, initiative: Boolean): String {
