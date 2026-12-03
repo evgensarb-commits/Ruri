@@ -3,26 +3,26 @@ package com.ruri
 /**
  * Decides how a failed request is treated.
  *
- * Transient transport failures (including network, offline, VPN and timeouts) are retried
- * every [AUTO_RETRY_DELAY_MS] without an attempt cap; the delay is persisted in the queue.
- * Auth, missing-key, quota and invalid-request failures remain manual because retrying cannot
- * fix configuration or account state.
+ * Transient transport failures retry every [AUTO_RETRY_DELAY_MS]. Provider-side quota, balance
+ * and access denials remain in the durable queue and are retried more slowly: those conditions
+ * can change without an app restart. Only missing/invalid credentials or malformed requests
+ * require a manual correction.
  */
 object RetryPolicy {
     /** Automatic retry cadence for transient failures. */
     const val AUTO_RETRY_DELAY_MS = 10_000L
 
-    /** Compatibility sentinel; transient errors do not stop at an attempt limit. */
+    /** Provider/account conditions are retried too, but slowly to avoid hammering the gateway. */
+    const val PROVIDER_ACCESS_RETRY_DELAY_MS = 5L * 60L * 1000L
+    const val PROVIDER_QUOTA_RETRY_DELAY_MS = 15L * 60L * 1000L
+
+    /** Compatibility sentinel; automatic retry has no attempt cap. */
     const val MAX_AUTO_ATTEMPTS = Int.MAX_VALUE
 
     /** Failures where another attempt cannot succeed until a human changes something. */
     private val terminalKinds = setOf(
         "no_key",      // no API key in settings
         "auth",        // HTTP 401 — provider rejected the key
-        "no_credits",  // HTTP 402 — balance is empty
-        "quota",       // daily token limit exhausted
-        "forbidden",   // HTTP 403 without a quota hint
-        "region",      // HTTP 451/403 — blocked for this region
         "bad_request", // HTTP 4xx — request/config is wrong (incl. 404 unknown model)
         "config",      // local configuration problem
         "refusal"      // the model declined on its own
@@ -35,6 +35,8 @@ object RetryPolicy {
     /** Persisted delay before the next automatic attempt; 0 means "only by button". */
     fun autoDelayMs(kind: String, attempt: Int = 1): Long = when {
         isTerminal(kind) -> 0L
+        kind == "no_credits" || kind == "quota" -> PROVIDER_QUOTA_RETRY_DELAY_MS
+        kind == "forbidden" || kind == "region" -> PROVIDER_ACCESS_RETRY_DELAY_MS
         else -> AUTO_RETRY_DELAY_MS
     }
 
@@ -76,13 +78,13 @@ object RetryPolicy {
             "auth" ->
                 "Провайдер отклонил ключ (HTTP 401). Ключ неверный или отозван — проверь его у провайдера и сохрани заново."
             "no_credits" ->
-                "На балансе Routeway нет кредитов (HTTP 402). Пополни баланс, иначе запросы не пройдут."
+                "Провайдер сообщил, что баланс исчерпан (HTTP 402). Запрос останется в очереди; проверю доступ снова автоматически через 15 минут."
             "quota" ->
-                "Исчерпан дневной лимит токенов. Автоматических повторов не будет: лимит сбрасывается в 00:00 UTC — нажми «ПОВТОРИТЬ» после сброса."
+                "Провайдер сообщил об исчерпанном лимите. Запрос останется в очереди; проверю снова автоматически через 15 минут."
             "forbidden" ->
-                "Провайдер запретил доступ (HTTP 403). Проверь регион, VPN и условия тарифа.$tail"
+                "Провайдер временно запретил доступ (HTTP 403). Это ответ самого провайдера, а не локальная проверка сети; повторю автоматически через 5 минут.$tail"
             "region" ->
-                "Провайдер блокирует этот регион (HTTP ${httpStatus ?: 403}). Включи VPN и нажми «ПОВТОРИТЬ».$tail"
+                "Провайдер отклонил доступ из-за региона (HTTP ${httpStatus ?: 403}). Запрос останется в очереди; проверю снова автоматически через 5 минут.$tail"
             "bad_request" ->
                 "Провайдер отклонил запрос (HTTP ${httpStatus ?: 400}). Обычно это неверная модель или адрес в настройках.$tail"
             "rate_limit" ->
