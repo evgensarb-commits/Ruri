@@ -171,6 +171,19 @@ class ChatContextContinuityRegressionTest {
         assertTrue(content.any { it.contains("найденное воспоминание") })
     }
 
+    @Test fun toolRoundTripRetainsTheFullRecentConversationWindow() {
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "PRIMARY"))
+        for (index in 0 until 36) {
+            val role = if (index % 2 == 0) "user" else "assistant"
+            messages.put(JSONObject().put("role", role).put("content", "dialogue-$index"))
+        }
+
+        val followup = ChatEngine.leanFollowup(messages)
+        assertEquals(37, followup.length())
+        assertEquals("dialogue-0", followup.optJSONObject(1)?.optString("content"))
+        assertEquals("dialogue-35", followup.optJSONObject(36)?.optString("content"))
+    }
+
     @Test fun gyaruVoiceUsesKaomojiAndNoUnicodeEmojiInstruction() {
         val chat = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
