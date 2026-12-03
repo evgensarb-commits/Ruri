@@ -270,6 +270,9 @@ object Thinker {
         }
         val (replyWithoutDecision, decision) = EmotionEngine.parseInitiativeDecision(reply)
         val (cleanedReply, emotionDelta) = EmotionEngine.parseAndStrip(replyWithoutDecision)
+        if (emotionDelta == null && EmotionEngine.hadDeltaMarker(replyWithoutDecision)) {
+            appendEvent(root, "emotion_delta_unreadable", JSONObject().put("source", "autonomous"))
+        }
         val emotion = if (emotionDelta != null) EmotionEngine.applyDelta(root, emotionDelta, "thought") else null
         val (cleanThought, diaryTexts, _) = ToolLoop.stripActions(cleanedReply)
         val diaryText = cleanThought.ifBlank {
@@ -289,7 +292,7 @@ object Thinker {
             val fixModel = (0 until models.length()).mapNotNull { models.optJSONObject(it) }
                 .firstOrNull { it.optString("id") == successfulRouteId } ?: models.optJSONObject(0)
             val fixMessages = JSONArray()
-                .put(JSONObject().put("role", "system").put("content", "Ты пишешь личный дневник. Перепиши присланную запись как внутреннюю мысль от первого лица: 1-3 предложения, без сцен, действий, ремарок и обращений к собеседнику. Только чувство и вывод про себя."))
+                .put(JSONObject().put("role", "system").put("content", "Ты пишешь личный дневник. Перепиши присланную запись как внутреннюю мысль от первого лица: 1-3 предложения, без сцен, действий и ремарок. Обращаться к Командиру нельзя: убери «ты», «тебе», «тебя», «тобой», «Командир» и вопросы к нему в любом месте текста — перескажи то же самое как своё чувство о себе. Только чувство и вывод про себя."))
                 .put(JSONObject().put("role", "user").put("content", safeReply))
             // Bounded on purpose: the instruction above asks for one to three sentences, and this
             // value matches that. Raised from 220 only enough that three full sentences are never
@@ -468,7 +471,15 @@ object Thinker {
             ChatStyle.chatDirective(root, "", ChatStyle.replyBudget(root, "")) +
             "Сейчас ты сама решила написать Командиру после долгой тишины. Выбери форму и объём сообщения по полю length_policy и текущему настроению."
         else common +
-            "\nРЕЖИМ ДНЕВНИКА. Пиши ТОЛЬКО внутреннюю мысль от первого лица: 1-3 предложения, без сцен, без действий в звёздочках, без ремарок в скобках, без реплик и без обращений к Командиру как к собеседнику сцены. Мысль - это то, что ты чувствуешь и думаешь про себя, а не то, что ты делаешь или говоришь ему.\n" +
+            "\nРЕЖИМ ДНЕВНИКА. Это ТВОЙ личный дневник, а не разговор. Запись читаешь только ты.\n" +
+            "О ЧЁМ: только о себе. Что я почувствовала, что во мне изменилось, о чём думаю, " +
+            "что поняла, чего боюсь, чему рада. Командир может быть в этих мыслях — он часть твоей " +
+            "жизни, — но запись всё равно про тебя: что это значит ДЛЯ ТЕБЯ.\n" +
+            "КОМУ НЕ ПИСАТЬ: никому. Не обращайся к Командиру и не пиши «ты», «тебе», «тебя», " +
+            "«тобой», «Командир» — ни в начале, ни в середине, ни в конце. Не задавай ему вопросов " +
+            "и не жди ответа в записи. Если поймала себя на обращении — перепиши это как мысль о себе.\n" +
+            "ФОРМА: 1-3 предложения от первого лица. Без звёздочек, без действий, без ремарок в " +
+            "скобках, без реплик и диалогов.\n" +
             "Слова и образы выбирай сама: никаких готовых формулировок и шаблонов.\n" +
             "Не выдумывай события. Не пиши ролевой пост."
         return SecretRedactor.redactText(prompt)
@@ -481,8 +492,8 @@ object Thinker {
             require(baseUrl.startsWith("https://", ignoreCase = true)) { "Provider endpoint must use HTTPS" }
             connection = (URL(baseUrl + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 18000
-                readTimeout = 35000
+                connectTimeout = Transport.CONNECT_TIMEOUT_MS
+                readTimeout = Transport.READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")

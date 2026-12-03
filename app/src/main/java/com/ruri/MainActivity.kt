@@ -197,11 +197,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         activityResumed = false
-        // Do not retry while the screen is off or the app is in the background.
-        mainHandler.removeCallbacks(autoRetry)
-        retryScheduled = false
-        try { BackupPolicy.maybeRolling(this, "pause") }
-        catch (e: Exception) { android.util.Log.w("Ruri", "Pause rolling backup failed", e) }
+        // The scheduled retry stays armed. Dropping it here meant she stopped trying the moment the
+        // screen went off, which is exactly when a long answer or a provider hiccup is most likely
+        // to be resolved by the next attempt.
+        // A rolling backup reads every file under core/ and memory/ — the whole journal included.
+        // Doing that on the main thread during onPause stalled the interface, so it runs in the
+        // background against the application context.
+        val app = applicationContext
+        Thread {
+            runCatching { BackupPolicy.maybeRolling(app, "pause") }
+                .onFailure { android.util.Log.w("Ruri", "Pause rolling backup failed", it) }
+        }.start()
         super.onPause()
     }
 
@@ -514,9 +520,21 @@ class MainActivity : AppCompatActivity() {
             val facts = runCatching {
                 JSONObject(FileManager.read(filesDir, "memory/L1_facts.json")).optJSONArray("facts")
             }.getOrNull() ?: JSONArray()
+            // This tab is called "my conclusions", so it shows what she concluded about herself and
+            // whatever is still unverified — not a second copy of every extracted fact about the
+            // Commander. Dumping both stores here is why it read as a pile of 0.00-confidence
+            // entries that nobody could use.
+            val ownOrigins = setOf("reflection", "self_reported", "night_audit")
             for (i in 0 until facts.length()) {
                 val fact = facts.optJSONObject(i) ?: continue
-                out.put(JSONObject(fact.toString()).put("store", "L1"))
+                val origin = fact.optString("origin")
+                val status = fact.optString("status", "asserted")
+                val hers = origin in ownOrigins
+                if (!hers && status == "asserted") continue
+                out.put(JSONObject(fact.toString())
+                    .put("store", "L1")
+                    .put("origin", origin)
+                    .put("kind", if (hers) "conclusion" else "unverified"))
             }
             val diary = runCatching {
                 JSONObject(FileManager.read(filesDir, "memory/L2_diary.json")).optJSONArray("entries")

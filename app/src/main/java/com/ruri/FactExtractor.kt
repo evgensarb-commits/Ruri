@@ -370,7 +370,7 @@ object FactExtractor {
         Никогда не извлекай и не сохраняй пароли, коды подтверждения, токены, ключи, номера карт. Личный контекст (предпочтения, проекты, отношения) сохраняй; секреты — нет.
         Для каждого факта укажи точные event_id исходных реплик Командира.
         Верни только корректный JSON без markdown:
-        {"facts":[{"text":"...","category":"preference|project|goal|habit|personal_context|other","confidence":0.0,"explicit":true,"sensitivity":"normal|personal_context","evidence_event_ids":["evt-..."]}]}
+        {"facts":[{"text":"...","category":"preference|project|goal|habit|personal_context|commander_task|other","confidence":0.0,"explicit":true,"sensitivity":"normal|personal_context","evidence_event_ids":["evt-..."]}]}
         Если устойчивых фактов нет, верни {"facts":[]}.
         Переписка:
         $transcript
@@ -383,8 +383,8 @@ object FactExtractor {
             require(baseUrl.startsWith("https://", ignoreCase = true)) { "Provider endpoint must use HTTPS" }
             connection = (URL(baseUrl + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 25000
+                connectTimeout = Transport.CONNECT_TIMEOUT_MS
+                readTimeout = Transport.READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")
