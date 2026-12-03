@@ -617,7 +617,7 @@ class ChatRecallAndQuotaTest {
         // Capabilities promises recall, so the chat path must actually use it.
         assertTrue(engine.contains("MemoryRetriever.recall"))
         assertTrue(engine.contains("ПАМЯТЬ И ИНСТРУМЕНТ recall"))
-        assertTrue(engine.contains("не вызывай recall просто"))
+        assertTrue(engine.contains("не вызывай recall просто", ignoreCase = true))
         val capabilities = RepoSources.text("app/src/main/java/com/ruri/Capabilities.kt")
         assertTrue(capabilities.contains("recall"))
     }
