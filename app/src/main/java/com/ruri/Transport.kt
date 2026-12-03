@@ -3,7 +3,6 @@ package com.ruri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
 
@@ -56,41 +55,9 @@ object Transport {
                 addStage(stages, "CONFIG", false, 0L, "неверный адрес: $baseUrl")
                 return Result.Failure("config", null, "неверный адрес: $baseUrl", stages, elapsed(startedAt))
             }
-            val host = endpoint.host
-
-            if (apiKey.isBlank()) {
-                addStage(stages, "KEY", false, 0L, "ключ Routeway не задан")
-                return Result.Failure("no_key", null, "ключ не задан", stages, elapsed(startedAt))
-            }
-            addStage(stages, "KEY", true, 0L, "ключ присутствует (${apiKey.length} символов)")
-
-            // Last line of defence: an empty model id must never be posted. Every provider is
-            // guarded upstream, but a new one would otherwise silently send {"model": ""} and the
-            // Commander would see an opaque 400 instead of "paste the model id".
-            if (modelId.isBlank()) {
-                addStage(stages, "CONFIG", false, elapsed(startedAt), "пустой идентификатор модели")
-                return Result.Failure(
-                    "config", null,
-                    "Пустой идентификатор модели: запрос не отправлен.",
-                    stages, elapsed(startedAt)
-                )
-            }
-
+            // Let the actual HTTP connection resolve DNS; a separate DNS preflight can
+            // fail during a VPN/DNS transition even when the request path itself would work.
             var stageAt = System.nanoTime()
-            val addresses = try {
-                InetAddress.getAllByName(host)
-            } catch (e: Exception) {
-                val detail = simple(e)
-                addStage(stages, "DNS", false, elapsed(stageAt), "не удалось разрешить $host · $detail")
-                return Result.Failure("network", null, "DNS не разрешил $host · $detail", stages, elapsed(startedAt))
-            }
-            addStage(
-                stages, "DNS", true, elapsed(stageAt),
-                "$host → " + addresses.joinToString(", ") { it.hostAddress.orEmpty() }.take(200)
-            )
-
-
-
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
@@ -208,41 +175,9 @@ object Transport {
                 addStage(stages, "CONFIG", false, 0L, "неверный адрес: $baseUrl")
                 return Result.Failure("config", null, "неверный адрес: $baseUrl", stages, elapsed(startedAt))
             }
-            val host = endpoint.host
-
-            if (apiKey.isBlank()) {
-                addStage(stages, "KEY", false, 0L, "ключ Routeway не задан")
-                return Result.Failure("no_key", null, "ключ не задан", stages, elapsed(startedAt))
-            }
-            addStage(stages, "KEY", true, 0L, "ключ присутствует (${apiKey.length} символов)")
-
-            // Last line of defence: an empty model id must never be posted. Every provider is
-            // guarded upstream, but a new one would otherwise silently send {"model": ""} and the
-            // Commander would see an opaque 400 instead of "paste the model id".
-            if (modelId.isBlank()) {
-                addStage(stages, "CONFIG", false, elapsed(startedAt), "пустой идентификатор модели")
-                return Result.Failure(
-                    "config", null,
-                    "Пустой идентификатор модели: запрос не отправлен.",
-                    stages, elapsed(startedAt)
-                )
-            }
-
+            // Let the actual HTTP connection resolve DNS; a separate DNS preflight can
+            // fail during a VPN/DNS transition even when the request path itself would work.
             var stageAt = System.nanoTime()
-            val addresses = try {
-                InetAddress.getAllByName(host)
-            } catch (e: Exception) {
-                val detail = simple(e)
-                addStage(stages, "DNS", false, elapsed(stageAt), "не удалось разрешить $host · $detail")
-                return Result.Failure("network", null, "DNS не разрешил $host · $detail", stages, elapsed(startedAt))
-            }
-            addStage(
-                stages, "DNS", true, elapsed(stageAt),
-                "$host → " + addresses.joinToString(", ") { it.hostAddress.orEmpty() }.take(200)
-            )
-
-
-
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
