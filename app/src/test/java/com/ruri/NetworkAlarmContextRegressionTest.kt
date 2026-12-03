@@ -110,6 +110,34 @@ class LegacyTransientRetryMigrationTest {
     }
 }
 
+class ProviderFailureRetryMigrationTest {
+    @Test fun parkedQuotaAndRegionTurnsReturnToAutomaticQueueAfterUpgrade() {
+        val root = Files.createTempDirectory("ruri-provider-retry-migration").toFile()
+        try {
+            FileManager.init(root)
+            val pending = JSONArray()
+                .put(JSONObject().put("message_id", "old-quota").put("created_at", 1L)
+                    .put("attempts", 5).put("next_attempt_at", 100L)
+                    .put("last_error_kind", "quota").put("manual_retry", true))
+                .put(JSONObject().put("message_id", "old-region").put("created_at", 2L)
+                    .put("attempts", 3).put("next_attempt_at", 100L)
+                    .put("last_error_kind", "region").put("manual_retry", true))
+            FileManager.write(root, "memory/commander_reply_queue.json",
+                JSONObject().put("pending", pending).toString(2))
+
+            assertNotNull(CommanderReplyQueue.nextDue(root, now = 2_000L))
+            val migrated = JSONObject(FileManager.read(root, "memory/commander_reply_queue.json"))
+                .getJSONArray("pending")
+            assertFalse(migrated.getJSONObject(0).optBoolean("manual_retry", true))
+            assertFalse(migrated.getJSONObject(1).optBoolean("manual_retry", true))
+            assertEquals(2_000L, migrated.getJSONObject(0).optLong("next_attempt_at"))
+            assertEquals(2_000L, migrated.getJSONObject(1).optLong("next_attempt_at"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}
+
 class AlarmToolProtocolRegressionTest {
     @Test fun offsetDateTimeIsParsedAsTheSameInstant() {
         val input = "2099-10-15T10:00:00+02:00"
