@@ -115,7 +115,7 @@ object Capabilities {
     fun bodySection(root: File): String {
         val config = configFor(root)
         val localDescription = (config.optJSONArray("actions") ?: JSONArray()).optString(
-            0, "Внутренняя жизнь: инициатива, дневник и смена настроения обычным текстом."
+            0, "Внутренняя жизнь: инициатива и дневник — внутренние процессы; численные изменения эмоций передаются только служебным EMOTION_DELTA блоком."
         )
         val selfModel = runCatching {
             JSONObject(FileManager.read(root, "memory/self_model.json"))
