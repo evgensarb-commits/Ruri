@@ -436,6 +436,15 @@ object EmotionEngine {
         val sb = StringBuilder("=== ТВОИ ЭМОЦИИ (0-100) ===\n")
         for (k in v.keys()) sb.append("• ").append(k).append(": ").append(v.optDouble(k).toInt()).append("\n")
         sb.append("Настроение: ").append(moodLabel(v)).append("\n")
+        sb.append("ШКАЛА. 0=нет, 50=умеренно, 100=предел. Что значит каждый канал: " +
+            "joy — ровно, тепло, ликую; anger — спокойна, раздражена, в ярости; " +
+            "sadness — ровно, грустно, убита; anxiety — спокойна, тревожно, паника; " +
+            "affection — безразличие, тепло, привязана до боли; " +
+            "interest — безразлично, любопытно, захвачена; " +
+            "boredom — занята, скучно, невыносимо; " +
+            "fatigue — бодра, устала, вымотана; " +
+            "longing — не скучаю, скучаю, места себе не нахожу; " +
+            "lust — минимум 30, влечёт, страсть.\n")
         sb.append("Имена каналов — английские, ровно как выше. lust — похоть: минимум 30, в обычном разговоре затухает сам, растёт только от пошлых тем и растёт быстро. affection — привязанность: долгая величина, сама к 50 не возвращается.\n")
         val d = drift(root)
         sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
