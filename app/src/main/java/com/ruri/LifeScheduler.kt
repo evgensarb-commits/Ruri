@@ -179,6 +179,9 @@ class RuriLifeWorker(
                 // use capacity they left, and it stops on its own budget instead of looping.
                 if (!OfflineQueue.hasPending(root) && !CommanderReplyQueue.hasPending(root)) {
                     runCatching { ReflectionRunner.runIfDue(appContext) }
+                    // The nightly audit of herself runs after reflection, so it sees the day's
+                    // conclusions rather than racing them.
+                    runCatching { NightAudit.runIfDue(appContext) }
                         .onFailure { Log.w("Ruri", "Reflection pass failed; cycle continues", it) }
                 }
             }

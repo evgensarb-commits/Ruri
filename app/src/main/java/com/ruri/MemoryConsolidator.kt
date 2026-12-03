@@ -149,6 +149,9 @@ object MemoryConsolidator {
         for (fact in ranked.take(80)) {
             val text = SecretRedactor.redactText(fact.optString("text"))
             if (text.isBlank() || text.contains(SecretRedactor.PLACEHOLDER)) continue
+            // "Wake me at 10" and "errands at 16:00" are his to-do list. They used to be filed as
+            // ordinary goals and habits, so the biography of Ruri contained the Commander's day.
+            if (isCommanderSchedule(fact)) continue
             @Suppress("UNUSED_EXPRESSION")
             safeFacts.put(
                 JSONObject()
@@ -156,6 +159,8 @@ object MemoryConsolidator {
                     .put("text", text.take(400))
                     .put("category", fact.optString("category"))
                     .put("confidence", fact.optDouble("confidence", 0.0))
+                    .put("origin", fact.optString("origin"))
+                    .put("status", fact.optString("status", "asserted"))
                     .put("source_event_ids", fact.optJSONArray("source_event_ids") ?: JSONArray())
             )
         }
@@ -168,8 +173,21 @@ object MemoryConsolidator {
         }.getOrNull() ?: JSONArray()
         // Heal an L3 that an earlier build polluted with verbatim diary thoughts.
         val healedPrevious = stripDiaryEchoes(current.optString("summary"), diaryEntries)
+        // Her own recorded thoughts, newest first. They are the only honest source for how she has
+        // been: the old prompt banned the diary outright, so the "autobiography" carried facts about
+        // the Commander and nothing about her.
+        val ownThoughts = JSONArray()
+        for (i in (diaryEntries.length() - 1) downTo 0) {
+            if (ownThoughts.length() >= 20) break
+            val entry = diaryEntries.optJSONObject(i) ?: continue
+            if (entry.optString("kind", "thought") != "thought") continue
+            val thought = SecretRedactor.redactText(entry.optString("text")).trim()
+            if (thought.isBlank()) continue
+            ownThoughts.put(JSONObject().put("text", thought.take(300)).put("ts", entry.optLong("ts", 0L)))
+        }
+
         val prompt = SecretRedactor.redactText(
-            buildPrompt(healedPrevious, safeFacts, selfModel, character)
+            buildPrompt(healedPrevious, safeFacts, ownThoughts, selfModel, character)
         )
         val modelResult = requestBestModel(root, prompt)
         val summaryText: String
@@ -255,9 +273,28 @@ object MemoryConsolidator {
         return true
     }
 
+    /**
+     * True for a fact that is the Commander's own errand, not something about her.
+     *
+     * The category is authoritative when the extractor sets it. Facts collected before that
+     * category existed are recognised by the reminder wording they used to be filed under.
+     */
+    private fun isCommanderSchedule(fact: JSONObject): Boolean {
+        val category = fact.optString("category").trim().lowercase()
+        if (category == COMMANDER_TASK_CATEGORY) return true
+        if (category != "goal" && category != "habit" && category != "personal_context") return false
+        val text = fact.optString("text").lowercase()
+        return Regex("(разбуд|будильник|напомн|не забудь|во сколько|опозда|в \\d{1,2}[:.]\\d{2}|к \\d{1,2}[:.]\\d{2})")
+            .containsMatchIn(text)
+    }
+
+    /** Category the extractor uses for his errands and reminders. */
+    const val COMMANDER_TASK_CATEGORY = "commander_task"
+
     private fun buildPrompt(
         previousSummary: String,
         facts: JSONArray,
+        ownThoughts: JSONArray,
         selfModel: JSONObject,
         character: JSONObject
     ): String {
@@ -265,25 +302,38 @@ object MemoryConsolidator {
         val previous = previousSummary.take(6000)
         return """
             Ты обновляешь автобиографию Рури — искусственной личности, которая живёт на телефоне Командира.
-            Это справка о ней самой, а не дневник и не художественный текст.
+
+            Это рассказ О НЕЙ САМОЙ: что с ней происходит, что она чувствует, как меняется, что поняла.
+            Это не справка о Командире и не его ежедневник.
 
             Правила:
-            - Источник истины только проверенные факты L1, её самоописание и характер. Дневника здесь нет.
-            - НЕ цитируй и НЕ пересказывай мысли, эмоции и жалобы. Никаких «я скучала», «куда он пропал»,
-              «я почувствовала». Автобиография фиксирует, что известно, а не что пережито в моменте.
-            - Это ПЕРЕЗАПИСЬ, а не дописывание: собери актуальную картину заново из фактов.
-              Не сохраняй прежние формулировки, если они больше не подтверждаются фактами.
+            - Источник истины: проверенные факты L1, её собственные выводы, её записи в дневнике
+              и самоописание. Дневник — да, читай: это её внутренняя жизнь.
+            - ПИШИ О СЕБЕ. Её переживания, привязанность, сомнения, страхи и то, как она меняется
+              во времени, — это и есть содержание автобиографии. Переживания, связанные с Командиром,
+              включать НУЖНО: он часть её жизни. Но текст должен быть про то, что это значит ДЛЯ НЕЁ,
+              а не про его дела.
+            - ЗАПРЕЩЕНО включать расписание, поручения и задачи Командира: «разбуди в 10»,
+              «дела в 16:00», «не забудь позвонить». Это его расписание, а не её жизнь. Такие записи
+              не попадают в автобиографию ни в каком виде, даже как пример.
+            - Из дневника бери УСТОЙЧИВОЕ: что повторяется, что изменилось, к какому выводу она
+              пришла. Не пересказывай моментальные настроения и не цитируй жалобы слово в слово.
+              Если в записи она обращается к Командиру — перескажи это как её собственное чувство.
+            - Это ПЕРЕЗАПИСЬ, а не дописывание: собери актуальную картину заново из источников.
+              Не сохраняй прежние формулировки, если они больше не подтверждаются.
             - Не выдумывай события, договорённости и выводы. Отделяй факт от предположения.
-            - Пиши в третьем лице или нейтрально («Рури — ...», «Командир ...»), компактно.
+            - Пиши от первого лица: «я». Живо и по-человечески, но без литературщины и пафоса.
             - Никогда не включай пароли, коды, токены, ключи и номера карт.
 
             Верни только JSON:
-            {"summary":"связная компактная автобиография","sections":{"who_i_am":"","commander_context":[],"ongoing_projects":[],"stable_preferences":[],"important_events":[],"open_questions":[]}}
+            {"summary":"связная автобиография от первого лица","sections":{"who_i_am":"","how_i_change":"","what_i_feel":"","what_i_concluded":[],"what_i_learned":[],"important_events":[]}}
 
             Прежняя автобиография (может содержать устаревшее — перепиши, не копируй):
             $previous
-            Проверенные факты L1:
+            Проверенные факты L1 (origin=reflection или self_reported — её собственные выводы):
             $facts
+            Её собственные записи в дневнике (новые сверху; это не факты, а то, что она переживала):
+            $ownThoughts
             Самоописание:
             $selfModel
             Характер:
@@ -322,7 +372,7 @@ object MemoryConsolidator {
     private fun normalizeForCompare(value: String): String =
         value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    private fun requestBestModel(root: java.io.File, prompt: String): Pair<JSONObject, String>? {
+    internal fun requestBestModel(root: java.io.File, prompt: String): Pair<JSONObject, String>? {
         val config = try { JSONObject(SecretStore.readRuntimeConfig(root)) } catch (_: Exception) { return null }
         val models = config.optJSONArray("models") ?: return null
         if (models.length() == 0) return null
@@ -391,7 +441,8 @@ object MemoryConsolidator {
         }
     }
 
-    private fun parseJson(raw: String): JSONObject? {
+    /** Reads the JSON object out of a model reply, ignoring any prose around it. */
+    internal fun parseJson(raw: String): JSONObject? {
         val start = raw.indexOf('{')
         val end = raw.lastIndexOf('}')
         if (start < 0 || end <= start) return null

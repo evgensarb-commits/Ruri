@@ -193,10 +193,13 @@ object LifeStateEngine {
             .put("waiting_for_reply", state.optBoolean("waiting_for_reply", false))
             .put("ignored_count", state.optInt("ignored_count", 0))
             .put("last_processed_event_offset", state.optLong("last_processed_event_offset", 0L))
-            .put("active_goals", state.optJSONArray("active_goals")?.let { JSONArray(it.toString()) } ?: JSONArray())
-            .put("active_tasks", state.optJSONArray("active_tasks")?.let { JSONArray(it.toString()) } ?: JSONArray())
+            // active_goals and active_tasks are deliberately NOT copied here. They live in L4 and in
+            // memory/goals.json, which the chat prompt reads directly. Copying them into the
+            // self-model handed the Commander's to-do list to her autobiography through the back
+            // door, even after the extracted facts themselves were filtered out.
 
-        selfModel.put("current_focus", state.optString("current_focus", selfModel.optString("current_focus")))
+        // current_focus is his current request as often as hers, so it stays out of the self-model
+        // for the same reason.
         selfModel.put("current_state", currentState)
         selfModel.put("last_local_cycle_at", now)
         selfModel.put("last_local_reason", reason.take(180))
