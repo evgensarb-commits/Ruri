@@ -38,5 +38,14 @@ class ChatRenderingPerformanceTest {
         assertTrue(native.contains("Tombstone.ids(filesDir)"))
         assertTrue(native.contains("Receipts.readByCommanderMany(filesDir, toMarkRead)"))
         assertTrue(receipts.contains("fun readByCommanderMany"))
+    }    @Test fun idleChatHasNoPollingLoopOrArtificialResponseTimeout() {
+        val html = RepoSources.text("app/src/main/assets/index.html")
+        val init = html.substringAfter("function init(){").substringBefore("if(doc.readyState")
+        assertFalse("idle WebView must not run an always-on interval", init.contains("setInterval("))
+        assertTrue(init.contains("scheduleUiMaintenance()"))
+        assertFalse("a slow live model response must not be marked timed out", html.contains("expirePending("))
+        assertFalse(html.contains("1500000"))
+        assertTrue(html.contains("function scheduleUiMaintenance()"))
+        assertTrue(html.contains("var delay = hasCountdown ? 1000 : 3000"))
     }
 }
