@@ -1205,13 +1205,36 @@ object ChatEngine {
             ?: return false to "Не поняла время «$at». Скажи как «07:30», «завтра 07:30», «2026-12-05T07:30» или «через 15 минут»."
         val result = Alarms.add(root, request, label, now)
         val alarm = result.alarm
+        var clockNote = ""
         if (result.ok && alarm != null) {
             // Scheduling happens through the process context remembered by AlarmScheduler. When it
             // is missing the alarm is still stored and journaled as not yet armed; without the
             // exact-alarm permission Android decides the fallback and L0 records "exact":false.
             AlarmScheduler.scheduleAttached(root, alarm, now)
+            // The Commander asked for a real alarm in his own clock app, not a notification from
+            // Ruri. He asked in this turn, so opening the clock app is allowed here even though it
+            // is never allowed from autonomous thinking.
+            val triggerAt = if (alarm.kind == Alarms.KIND_DAILY) {
+                Alarms.nextDailyTriggerMs(alarm.time, now)
+            } else {
+                alarm.at
+            }
+            val registration = AlarmScheduler.registerInSystemClock(
+                root = root,
+                alarm = alarm,
+                atMs = triggerAt,
+                visibleAllowed = true,
+                now = now
+            )
+            clockNote = if (registration.ok) {
+                "\nВ системных «Часах» запись создана (" +
+                    (if (registration.silent) "тихо" else "через их окно") + ")."
+            } else {
+                "\nВ системные «Часы» добавить не удалось: " + registration.detail +
+                    ". Уведомление Рури всё равно сработает в это время."
+            }
         }
-        return result.ok to result.message
+        return result.ok to (result.message + clockNote)
     }
 
     /** Calls off a stored alarm by its id, or by the label/time the Commander used. */
@@ -1223,7 +1246,11 @@ object ChatEngine {
             return false to "Будильник «${alarm?.label.orEmpty()}» уже не активен."
         }
         AlarmScheduler.cancelAttached(resolved)
-        return true to "Будильник «${alarm?.label.orEmpty()}» ($resolved) отменён."
+        // Her own record is gone, but the copy in the system clock app is a separate alarm that
+        // only the Commander can delete from there; say so instead of implying it vanished.
+        return true to ("Будильник «${alarm?.label.orEmpty()}» ($resolved) отменён. " +
+            "Запись в системных «Часах», если она была создана, нужно убрать там же — " +
+            "приложениям запрещено удалять чужие будильники.")
     }
 
     /**

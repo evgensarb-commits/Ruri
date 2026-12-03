@@ -75,6 +75,27 @@ object AlarmScheduler {
             .onFailure { Log.w("Ruri", "Could not restore stored alarms", it) }
     }
 
+    /**
+     * Registers the alarm in the phone's clock app, so it appears in the list the Commander sees.
+     *
+     * @param visibleAllowed true only for an explicit request in this turn: the visible path brings
+     *   the clock app to the foreground, which must never happen on her own initiative.
+     */
+    fun registerInSystemClock(
+        root: File,
+        alarm: Alarms.Alarm,
+        atMs: Long,
+        visibleAllowed: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): SystemClock.Result {
+        val context = appContext
+            ?: return SystemClock.Result(false, false, "нет контекста приложения")
+        val daily = alarm.kind == Alarms.KIND_DAILY
+        val result = SystemClock.register(context, alarm.label, atMs, daily, visibleAllowed)
+        SystemClock.log(root, alarm, atMs, result, now)
+        return result
+    }
+
     /** Arms one alarm; [context] may be any context, its application context is used. */
     fun schedule(
         context: Context,
