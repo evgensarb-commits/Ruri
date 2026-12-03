@@ -121,11 +121,15 @@ class CapabilitiesEmotionProtocolMigrationTest {
                         "Внутренняя жизнь: инициатива, дневник и смена настроения — обычным текстом ответа, не JSON."
                     )).toString(2))
 
+            Capabilities.ensure(root)
             val body = Capabilities.bodySection(root)
             val migrated = JSONObject(FileManager.read(root, "core/capabilities.json"))
+            val selfModel = JSONObject(FileManager.read(root, "memory/self_model.json"))
+            val knownCapabilities = selfModel.getJSONArray("known_capabilities").toString()
 
             assertEquals(5, migrated.optInt("schema_version"))
             assertFalse(body.contains("смена настроения — обычным текстом ответа"))
+            assertFalse(knownCapabilities.contains("смена настроения — обычным текстом ответа"))
             assertTrue(body.contains("EMOTION_DELTA"))
         } finally {
             root.deleteRecursively()
