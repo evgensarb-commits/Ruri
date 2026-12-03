@@ -685,6 +685,21 @@ function hasRetryableError(){
   return false;
 }
 
+// One self-scheduling maintenance timeout while work is active; the idle chat has no polling loop.
+var uiMaintenanceTimer = null;
+function scheduleUiMaintenance(){
+  if(uiMaintenanceTimer !== null) return;
+  var hasCountdown = !!doc.querySelector('.countdown');
+  if(!hasPending() && !hasRetryableError() && !hasCountdown) return;
+  var delay = hasCountdown ? 1000 : 3000;
+  uiMaintenanceTimer = setTimeout(function(){
+    uiMaintenanceTimer = null;
+    updateCountdowns();
+    if(hasPending() || hasRetryableError()) refreshQueue();
+    scheduleUiMaintenance();
+  }, delay);
+}
+
 function errorHtml(err){
   var item = err || {};
   var title = item.kind ? kindLabel(item.kind) : 'Ошибка ответа';
@@ -793,6 +808,7 @@ function refreshChat(animateAll, forceBottom){
 function pushError(err){
   chatState.errors.push(err || {});
   if(chatState.errors.length > 6) chatState.errors.shift();
+  scheduleUiMaintenance();
 }
 
 function clearPending(key){
@@ -882,6 +898,7 @@ function toggleStyle(){
 
 function refreshQueue(){
   renderQueue(parseJson(call('queueStatus', [], '{}'), {}));
+  scheduleUiMaintenance();
 }
 
 function retryPending(){
@@ -895,20 +912,6 @@ function retryPending(){
   renderChat(false, true);
   refreshQueue();
   refreshChat(false, true);
-}
-
-function expirePending(key){
-  if(!chatState.pending[key]) return;
-  delete chatState.pending[key];
-  pushError({
-    kind: 'timeout',
-    message: 'Ответ ещё не пришёл; запрос обрабатывается дольше ожидаемого.',
-    explanation: 'Сообщение уже сохранено в L0. Не отправляй его повторно: поздний ответ ещё может прийти. При необходимости нажми «Повторить».',
-    retryable: false
-  });
-  renderChat(false, true);
-  refreshQueue();
-  refreshStatus();
 }
 
 function containsReply(text){
@@ -1076,10 +1079,10 @@ function selectMessage(node){
 window.onNativeChatStarted = function(callbackId){
   var key = String(callbackId || '');
   var entry = chatState.pending[key];
-  if(!entry || entry.timer) return;
-  // The timer starts only after the serial native executor reaches this turn, not while it
-  // waits behind an earlier message.
-  entry.timer = setTimeout(function(){ expirePending(key); }, 1500000);
+  if(!entry) return;
+  // This is informational only. A slow but live provider response is never timed out by the UI.
+  entry.startedAt = Date.now();
+  scheduleUiMaintenance();
 };
 window.onNativeChatResult = function(callbackId, reply, error){
   var key = String(callbackId || '');
@@ -2641,12 +2644,7 @@ function init(){
   // Settings contain backups, documents and diagnostics. Load them only when the Commander
   // opens Settings; doing all of that synchronously during chat startup made first paint stall.
   window.startOnboarding();
-  var ticks = 0;
-  setInterval(function(){
-    updateCountdowns();
-    ticks++;
-    if(ticks % 3 === 0 && (hasPending() || hasRetryableError())) refreshQueue();
-  }, 1000);
+  scheduleUiMaintenance();
 }
 
 if(doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init);
