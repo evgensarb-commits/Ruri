@@ -110,6 +110,29 @@ class LegacyTransientRetryMigrationTest {
     }
 }
 
+class CapabilitiesEmotionProtocolMigrationTest {
+    @Test fun staleSchemaCannotTellTheModelToNarrateMoodChangesInVisibleText() {
+        val root = Files.createTempDirectory("ruri-capability-migration").toFile()
+        try {
+            FileManager.init(root)
+            FileManager.write(root, "core/capabilities.json",
+                JSONObject().put("schema_version", 4)
+                    .put("actions", JSONArray().put(
+                        "Внутренняя жизнь: инициатива, дневник и смена настроения — обычным текстом ответа, не JSON."
+                    )).toString(2))
+
+            val body = Capabilities.bodySection(root)
+            val migrated = JSONObject(FileManager.read(root, "core/capabilities.json"))
+
+            assertEquals(5, migrated.optInt("schema_version"))
+            assertFalse(body.contains("смена настроения — обычным текстом ответа"))
+            assertTrue(body.contains("EMOTION_DELTA"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}
+
 class ProviderFailureRetryMigrationTest {
     @Test fun parkedQuotaAndRegionTurnsReturnToAutomaticQueueAfterUpgrade() {
         val root = Files.createTempDirectory("ruri-provider-retry-migration").toFile()
