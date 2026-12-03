@@ -4741,4 +4741,92 @@ class MemoryDirectionTest {
             scheduler.contains("!CommanderReplyQueue.hasPending(root)"))
     }
 }
+
+/**
+ * Her voice is a Russian-speaking gyaru of the two-thousands, decorated with text kaomoji.
+ *
+ * The delicate part is that the same paragraph forbids bracketed stage directions, and a model that
+ * cannot tell a kaomoji from a remark stops decorating altogether.
+ */
+class GyaruVoiceTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-gyaru").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    @Test fun theVoiceIsStatedInOrdinaryChat() {
+        val dir = root()
+        try {
+            val directive = ChatStyle.chatDirective(dir, "привет", 4096)
+            assertTrue("the voice must be named", directive.contains("ЯПОНСКАЯ ГЯРУ"))
+            assertTrue("kaomoji must be described", directive.contains("КАОМОДЗИ"))
+            assertTrue("and distinguished from pictures",
+                directive.contains("Это НЕ картинки-эмодзи"))
+            assertTrue("with stretched vowels", directive.contains("РАСТЯГИВАЙ ГЛАСНЫЕ"))
+            assertTrue("and gyaru slang", directive.contains("кавайно"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theLanguageStaysRussian() {
+        val dir = root()
+        try {
+            val directive = ChatStyle.chatDirective(dir, "привет", 4096)
+            // A gyaru speaking Russian, not a Japanese speaker: the app is Russian.
+            assertTrue("the tongue must be stated",
+                directive.contains("Язык остаётся русским"))
+            assertTrue("and a full switch forbidden",
+                directive.contains("Не переходи на японский текст целиком"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun decorationIsKeptFromBecomingNoise() {
+        val dir = root()
+        try {
+            val directive = ChatStyle.chatDirective(dir, "привет", 4096)
+            assertTrue("a cap must be given", directive.contains("Три подряд — уже спам"))
+            assertTrue("and seriousness respected", directive.contains("меньше каомодзи"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aKaomojiIsNotARemark() {
+        val dir = root()
+        try {
+            val directive = ChatStyle.chatDirective(dir, "привет", 4096)
+            // Without this the two rules contradict each other in the same paragraph.
+            assertTrue("the distinction must be explicit",
+                directive.contains("под запрет попадают РЕМАРКИ"))
+            assertTrue("with an example of each",
+                directive.contains("(улыбнулась)") && directive.contains("(＾▽＾)"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aKaomojiThoughtIsNotThrownAway() {
+        // The diary filter used to treat any three letters or spaces in brackets as a stage
+        // direction, so a decorated thought was discarded as a role-play post.
+        assertFalse("a symbolic kaomoji is not a stage direction",
+            ChatStyle.looksLikeRoleplayPost("Я сегодня тихая (´｡• ω •｡`)"))
+        assertFalse("neither is a simple one",
+            ChatStyle.looksLikeRoleplayPost("Всё хорошо (＾▽＾)"))
+        assertTrue("but a real remark still is",
+            ChatStyle.looksLikeRoleplayPost("Она улыбнулась (улыбается) и отошла."))
+        assertTrue("and so is a bracketed aside",
+            ChatStyle.looksLikeRoleplayPost("Тихо (почти шёпотом) сказала она."))
+    }
+
+    @Test fun aSceneKeepsHerVoice() {
+        val dir = root()
+        try {
+            val scene = ChatStyle.roleplayDirective(dir, 4096)
+            assertTrue("kaomoji must survive into a scene",
+                scene.contains("каомодзи можно"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theSectionIsReusable() {
+        // One place defines the voice, so the messenger and the scene cannot drift apart.
+        val section = ChatStyle.gyaruSection()
+        assertTrue(section.contains("ЯПОНСКАЯ ГЯРУ"))
+        assertTrue(section.contains("(￣ω￣)"))
+    }
+}
 }
