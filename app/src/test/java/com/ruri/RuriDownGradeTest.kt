@@ -4651,7 +4651,10 @@ class MemoryDirectionTest {
 
     @Test fun hisTasksCannotReachHerSelfModel() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/LifeStateEngine.kt")
-        val share = engine.substringAfter("val selfModel")
+        // Only the block that builds the self-model: the goals file legitimately carries the task
+        // list, and reading to the end of the file would flag that instead.
+        val share = engine.substringAfter("val currentState")
+            .substringBefore("selfModel.put(\"current_state\"")
         assertFalse("active_tasks must not be copied into the self-model",
             share.contains(".put(\"active_tasks\""))
         assertFalse("nor active_goals", share.contains(".put(\"active_goals\""))
@@ -4670,9 +4673,9 @@ class MemoryDirectionTest {
     @Test fun anAddressAnywhereIsCaught() {
         // The detector used to anchor at the start of the line, so a thought that ENDS with an
         // address to him passed and was stored as a diary entry.
-        assertFalse("a closing address must be rejected",
+        assertTrue("a closing address must be rejected",
             ChatStyle.looksLikeRoleplayPost("Сегодня было тихо. Ты придёшь?"))
-        assertFalse("an address in the middle too",
+        assertTrue("an address in the middle too",
             ChatStyle.looksLikeRoleplayPost("Мне хорошо, когда ты рядом, командир."))
         assertTrue("a plain thought about herself is fine",
             !ChatStyle.looksLikeRoleplayPost("Я устала и хочу тишины. Мне было спокойно одной."))
