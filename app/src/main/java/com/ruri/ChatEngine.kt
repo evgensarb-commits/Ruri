@@ -1226,12 +1226,17 @@ object ChatEngine {
                 visibleAllowed = true,
                 now = now
             )
-            clockNote = if (registration.ok) {
-                "\nВ системных «Часах» запись создана (" +
-                    (if (registration.silent) "тихо" else "через их окно") + ")."
-            } else {
-                "\nВ системные «Часы» добавить не удалось: " + registration.detail +
-                    ". Уведомление Рури всё равно сработает в это время."
+            clockNote = when {
+                registration.ok ->
+                    "\nВ системных «Часах» запись создана (" +
+                        (if (registration.silent) "тихо" else "через их окно") + ")."
+                registration.deferred ->
+                    "\nВ системные «Часы» запись пока НЕ попала: " + registration.detail +
+                        ". Никакой ошибки прав у Рури нет — Андроид запрещает фоновому приложению " +
+                        "открывать чужой экран. Своё уведомление сработает в это время в любом случае."
+                else ->
+                    "\nВ системные «Часы» добавить не удалось: " + registration.detail +
+                        ". Уведомление Рури всё равно сработает в это время."
             }
         }
         return result.ok to (result.message + clockNote)
