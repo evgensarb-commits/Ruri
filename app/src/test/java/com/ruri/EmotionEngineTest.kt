@@ -196,7 +196,7 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
             "Продолжение."
         ).joinToString("\n")
         val (visible, delta) = EmotionEngine.parseAndStrip(raw)
-        assertEquals("Привет!\\nПродолжение.", visible)
+        assertEquals("Привет!\nПродолжение.", visible)
         assertEquals(4.0, delta?.getDouble("affection") ?: 0.0, 0.0)
         assertEquals(10.0, delta?.getDouble("lust") ?: 0.0, 0.0)
     }
