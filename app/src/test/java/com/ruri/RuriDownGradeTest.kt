@@ -4248,4 +4248,168 @@ class SceneWritingTest {
         assertTrue("and must not be a metaphor", !joined.contains("волна удовольствия"))
     }
 }
+
+/**
+ * Her mood arithmetic must never reach the Commander, and lust must answer the conversation.
+ *
+ * Both symptoms had one cause: the parser accepted exactly one spelling of the marker, so any
+ * other spelling stayed in the visible answer and its numbers were thrown away.
+ */
+class EmotionDeltaLeakTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-delta").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun parse(text: String) = EmotionEngine.parseAndStrip(text)
+
+    @Test fun thePlainFormIsRemovedAndApplied() {
+        val (visible, delta) = parse("Ты пришёл. Я ждала.\nEMOTION_DELTA: {\"joy\":12,\"affection\":+5}")
+        assertEquals("Ты пришёл. Я ждала.", visible)
+        assertNotNull(delta)
+        assertEquals(12.0, delta!!.optDouble("joy"), 0.0)
+        assertEquals("an explicit plus sign must be read", 5.0, delta.optDouble("affection"), 0.0)
+    }
+
+    @Test fun theJsonOnTheNextLineIsRemovedAndApplied() {
+        val (visible, delta) = parse("И всё-таки я рада.\nEMOTION_DELTA:\n{\"joy\":-4}")
+        assertEquals("И всё-таки я рада.", visible)
+        assertNotNull("the numbers must not be lost", delta)
+        assertEquals(-4.0, delta!!.optDouble("joy"), 0.0)
+    }
+
+    @Test fun boldBackticksAndBulletsAreTolerated() {
+        for (form in listOf(
+            "Хорошо.\n**EMOTION_DELTA:** {\"joy\":3}",
+            "Хорошо.\n`EMOTION_DELTA: {\"joy\":3}`",
+            "Хорошо.\n- EMOTION_DELTA: {\"joy\":3}",
+            "Хорошо.\n**EMOTION_DELTA: {\"joy\":3}**",
+            "Хорошо.\n- emotion_delta: {\"joy\":3}"
+        )) {
+            val (visible, delta) = parse(form)
+            assertFalse("must not leak: $form", visible.contains("EMOTION_DELTA", ignoreCase = true))
+            assertNotNull("must still be read: $form", delta)
+            assertEquals("must still be read: $form", 3.0, delta!!.optDouble("joy"), 0.0)
+        }
+    }
+
+    @Test fun proseAfterTheNumbersSurvives() {
+        val (visible, delta) = parse("Ладно.\nEMOTION_DELTA: {\"joy\":3} целую тебя.")
+        assertNotNull(delta)
+        assertTrue("his prose must be kept: $visible", visible.contains("целую тебя"))
+        assertFalse(visible.contains("EMOTION_DELTA"))
+    }
+
+    @Test fun russianChannelNamesAreMapped() {
+        val (visible, delta) = parse("Тепло.\nEMOTION_DELTA: {\"нежность\":+7,\"похоть\":+20}")
+        assertEquals("Тепло.", visible)
+        assertNotNull(delta)
+        assertEquals("нежность must become affection", 7.0, delta!!.optDouble("affection"), 0.0)
+        assertEquals("похоть must become lust", 20.0, delta.optDouble("lust"), 0.0)
+    }
+
+    @Test fun anUnreadablePayloadIsStillRemoved() {
+        val raw = "Мысль про тебя.\nEMOTION_DELTA: я не люблю числа"
+        val (visible, delta) = parse(raw)
+        assertFalse("the marker must not reach the Commander", visible.contains("EMOTION_DELTA"))
+        assertEquals("Мысль про тебя.", visible)
+        assertNull(delta)
+        assertTrue("and it must be visible that something broke",
+            EmotionEngine.hadDeltaMarker(raw))
+    }
+
+    @Test fun aMarkerInsideASentenceIsAlsoRemoved() {
+        val (visible, delta) = parse("Слушай, EMOTION_DELTA: {\"joy\":5} и правда хорошо.")
+        assertFalse(visible.contains("EMOTION_DELTA"))
+        assertNotNull(delta)
+        assertEquals(5.0, delta!!.optDouble("joy"), 0.0)
+    }
+
+    @Test fun theDeltaActuallyMovesAffection() {
+        val dir = root()
+        try {
+            // The Commander's complaint was that affection never moved off 50.
+            val result = EmotionEngine.applyDelta(dir, JSONObject().put("affection", 25.0), "test")
+            assertEquals("affection must rise",
+                75.0, result.getJSONObject("after").getDouble("affection"), 0.001)
+            assertEquals("and it must be reported as applied",
+                25.0, result.getJSONObject("delta").getDouble("affection"), 0.001)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun affectionIsStickierThanLust() {
+        val dir = root()
+        try {
+            val channels = JSONObject(FileManager.read(dir, "core/emotions.json")).getJSONObject("channels")
+            val affection = channels.getJSONObject("affection").getDouble("half_life_h")
+            val lust = channels.getJSONObject("lust").getDouble("half_life_h")
+            // Attachment is a long value; lust is a mood. A short affection half-life is what made
+            // every gain slide back to 50 within a day.
+            assertTrue("affection must outlast lust: $affection vs $lust", affection > lust * 10)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun lustNeverFallsBelowThirty() {
+        val dir = root()
+        try {
+            val result = EmotionEngine.applyDelta(dir, JSONObject().put("lust", -100.0), "test")
+            assertEquals(30.0, result.getJSONObject("after").getDouble("lust"), 0.0)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anOrdinaryMessageLetsLustFall() {
+        val dir = root()
+        try {
+            EmotionEngine.applyDelta(dir, JSONObject().put("lust", 40.0), "test")
+            val before = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            EmotionEngine.onCommanderMessage(dir, "привет, как дела")
+            val after = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            assertTrue("lust must fall on an ordinary message: $before -> $after", after < before)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aLewdMessageLiftsLustFast() {
+        val dir = root()
+        try {
+            val before = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            EmotionEngine.onCommanderMessage(dir, "хочу тебя прямо сейчас")
+            val after = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            // Fast means materially, not gently: this is the reaction the Commander asked for.
+            assertTrue("lust must jump: $before -> $after", after >= before + 15.0)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anOldConfigComesAcrossToLust() {
+        val dir = Files.createTempDirectory("ruri-lust-migration").toFile()
+        try {
+            FileManager.init(dir)
+            EmotionEngine.ensure(dir)
+            // Simulate an install that still carries the old channel and value.
+            val config = JSONObject(FileManager.read(dir, "core/emotions.json"))
+            val channels = config.getJSONObject("channels")
+            channels.put("desire", channels.getJSONObject("lust"))
+            channels.remove("lust")
+            FileManager.write(dir, "core/emotions.json", config.toString(2))
+            val state = JSONObject(FileManager.read(dir, "memory/L4_state.json"))
+            if (state.has("values")) state.getJSONObject("values").put("desire", 77.0)
+
+            EmotionEngine.ensure(dir)
+
+            val migrated = JSONObject(FileManager.read(dir, "core/emotions.json")).getJSONObject("channels")
+            assertTrue("the channel must be renamed", migrated.has("lust"))
+            assertFalse("and the old name must be gone", migrated.has("desire"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun thePromptNamesChannelsInEnglishOnly() {
+        val dir = root()
+        try {
+            val section = EmotionEngine.promptSection(dir)
+            assertTrue("the channel list must use the real keys", section.contains("lust:"))
+            for (russian in listOf("желание", "нежность", "радость", "злость", "скука")) {
+                assertFalse("no Russian channel name may remain: $russian", section.contains(russian))
+            }
+        } finally { dir.deleteRecursively() }
+    }
+}
 }

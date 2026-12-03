@@ -232,6 +232,14 @@ object ChatEngine {
     ): String {
         val (replyWithoutDecision, _) = EmotionEngine.parseInitiativeDecision(rawReply)
         val (withoutEmotion, emotionDelta) = EmotionEngine.parseAndStrip(replyWithoutDecision)
+        if (emotionDelta == null && EmotionEngine.hadDeltaMarker(replyWithoutDecision)) {
+            // The line is gone from the visible answer either way, but the numbers were lost.
+            // Record it, so a format she cannot write is visible instead of silently ignored.
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "emotion_delta_unreadable")
+                .put("source", "chat")
+                .put("ts", System.currentTimeMillis()))
+        }
         val emotion = if (emotionDelta != null) EmotionEngine.applyDelta(root, emotionDelta, "chat") else null
 
         // A tool request must be executed, not published. Previously the chat path only stripped

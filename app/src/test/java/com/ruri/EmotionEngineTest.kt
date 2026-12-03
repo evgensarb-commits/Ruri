@@ -28,11 +28,11 @@ abstract class EmotionEngineTestBase {
 }
 
 class EmotionClampTest : EmotionEngineTestBase() {
-    @Test fun desireCannotFallBelowConfiguredMinimum() {
+    @Test fun lustCannotFallBelowConfiguredMinimum() {
         val result = EmotionEngine.applyDelta(
-            root, JSONObject().put("desire", -100.0), "test"
+            root, JSONObject().put("lust", -100.0), "test"
         )
-        assertEquals(30.0, result.getJSONObject("after").getDouble("desire"), 0.0)
+        assertEquals(30.0, result.getJSONObject("after").getDouble("lust"), 0.0)
     }
 }
 
@@ -82,7 +82,7 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
 class MoodLabelTest : EmotionEngineTestBase() {
     @Test fun moodLabelUsesPriorityRules() {
         assertEquals("раздражённая", EmotionEngine.moodLabel(JSONObject().put("anger", 61)))
-        assertEquals("томная", EmotionEngine.moodLabel(JSONObject().put("desire", 61)))
+        assertEquals("томная", EmotionEngine.moodLabel(JSONObject().put("lust", 61)))
         assertEquals("собранная", EmotionEngine.moodLabel(JSONObject()))
     }
 }
@@ -189,7 +189,7 @@ class EmotionOncePerMessageTest : EmotionEngineTestBase() {
 
         EmotionEngine.onCommanderMessage(root, "Привет, Рури", "commander-message-42")
         val afterRetry = EmotionEngine.readValues(root)
-        for (channel in listOf("fatigue", "boredom", "longing", "desire")) {
+        for (channel in listOf("fatigue", "boredom", "longing", "lust")) {
             assertEquals(afterFirst.getDouble(channel), afterRetry.getDouble(channel), 0.0)
         }
     }
