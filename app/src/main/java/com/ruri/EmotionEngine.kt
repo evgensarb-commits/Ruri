@@ -455,28 +455,37 @@ object EmotionEngine {
     }
 
     fun parseAndStrip(reply: String): Pair<String, JSONObject?> {
-        // Models may put this service marker after prose or inside a Markdown fence.
-        // Strip it wherever it appears before a reply or diary entry is persisted.
-        val match = Regex("(?is)EMOTION_DELTA\\s*:\\s*(\\{[^\\r\\n]*\\})").find(reply)
-            ?: return reply to null
-        val parsed = runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
-        val delta = parsed?.let { raw ->
-            JSONObject().also { clean ->
-                val keys = raw.keys()
+        // Models sometimes pretty-print the machine block across several lines or wrap it in
+        // Markdown. Remove every occurrence before text is persisted or shown; malformed blocks
+        // are still removed so internal protocol never leaks into the conversation.
+        val marker = Regex("(?is)EMOTION_DELTA\\s*:\\s*(\\{.*?\\}|[^\\r\\n]*)")
+        var visible = reply
+        val combined = JSONObject()
+        var foundDelta = false
+        while (true) {
+            val match = marker.find(visible) ?: break
+            val parsed = runCatching { JSONObject(match.groupValues[1]) }.getOrNull()
+            if (parsed != null) {
+                val keys = parsed.keys()
                 while (keys.hasNext()) {
                     val supplied = keys.next()
                     val key = if (supplied == "desire") "lust" else supplied
                     if (key in setOf("joy", "affection", "anger", "sadness", "anxiety", "interest", "boredom", "lust", "fatigue", "longing")) {
-                        val value = raw.optDouble(supplied, Double.NaN)
-                        if (value.isFinite()) clean.put(key, value.coerceIn(-25.0, 25.0))
+                        val value = parsed.optDouble(supplied, Double.NaN)
+                        if (value.isFinite()) {
+                            combined.put(key, (combined.optDouble(key, 0.0) + value).coerceIn(-25.0, 25.0))
+                            foundDelta = true
+                        }
                     }
                 }
             }
-        }?.takeIf { it.length() > 0 }
-        val cleaned = reply.removeRange(match.range)
+            visible = visible.removeRange(match.range)
+        }
+        val cleaned = visible
             .replace(Regex("(?m)^\\s*\\x60\\x60\\x60(?:json)?\\s*$"), "")
-            .replace(Regex("\\n{3,}"), "\\n\\n").trim()
-        return cleaned to delta
+            .replace(Regex("\\n{3,}"), "\\n\\n")
+            .trim()
+        return cleaned to combined.takeIf { foundDelta && it.length() > 0 }
     }
 
     fun queryEmotions(root: File, query: String): Set<String> {
