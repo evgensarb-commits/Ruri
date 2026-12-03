@@ -4929,4 +4929,91 @@ class SystemClockRegistrationTest {
         } finally { dir.deleteRecursively() }
     }
 }
+
+/**
+ * From Android 10 a background app cannot start the clock app's screen, so a request made while
+ * Ruri is in the background is stored and delivered on the next visit.
+ */
+class ClockDeferralTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-clock-defer").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    @Test fun aRefusedRequestIsStoredInsteadOfLost() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        // Both paths can be refused; losing the request there is what made the Commander think she
+        // simply failed.
+        assertTrue("the request must be queued",
+            clock.contains("queue(") && clock.contains("memory/clock_pending.json"))
+        assertTrue("and reported as deferred, not as a permission failure",
+            clock.contains("val deferred: Boolean = false"))
+    }
+
+    @Test fun theReplayNeedsAVisibleScreen() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        val resume = activity.substringAfter("override fun onResume()")
+            .substringBefore("override fun onPause()")
+        assertTrue("the replay must run on resume", resume.contains("SystemClock.flushPending("))
+        // It must never run from a worker: that is exactly the call Android rejects.
+        val scheduler = RepoSources.text("app/src/main/java/com/ruri/LifeScheduler.kt")
+        assertFalse("no replay from the background worker", scheduler.contains("flushPending"))
+    }
+
+    @Test fun aVisibleActivityIsRecognised() {
+        val scheduler = RepoSources.text("app/src/main/java/com/ruri/AlarmScheduler.kt")
+        // The visible path is only offered to an Activity; a service or worker context must defer.
+        assertTrue(scheduler.contains("(context as? android.app.Activity)"))
+        assertTrue(scheduler.contains("visibleAllowed = visibleAllowed && foreground"))
+    }
+
+    @Test fun sheExplainsTheRealReason() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val body = engine.substringAfter("internal fun setAlarm(")
+            .substringBefore("internal fun cancelAlarm(")
+        assertTrue("the deferral must be told as a deferral",
+            body.contains("запись пока НЕ попала"))
+        assertTrue("and must deny a permission problem, because there is none",
+            body.contains("Никакой ошибки прав у Рури нет"))
+        assertTrue("while promising the notification still fires",
+            body.contains("Своё уведомление сработает"))
+    }
+
+    @Test fun aStaleRequestIsDroppedNotRungLate() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        // Ringing an alarm for a moment that has already gone by is worse than dropping it.
+        assertTrue("there must be a staleness rule", clock.contains("stale"))
+        assertTrue("a one-shot past thirty minutes is dropped",
+            clock.contains("30L * 60L * 1000L"))
+        assertTrue("and the drop is journaled", clock.contains("alarm_clock_dropped"))
+    }
+
+    @Test fun askingTwiceDoesNotOpenTwoWindows() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        val queue = clock.substringAfter("private fun queue(")
+            .substringBefore("fun flushPending(")
+        assertTrue("a duplicate must be refused", queue.contains("item.optInt(\"hour\") == hour"))
+    }
+
+    @Test fun aDailyRequestHasNoMomentToMiss() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        val flush = clock.substringAfter("fun flushPending(")
+            .substringBefore("fun hasPending(")
+        // A daily alarm is a wall-clock time, so it is never stale.
+        assertTrue("daily must be exempt from staleness", flush.contains("!daily &&"))
+    }
+
+    @Test fun thePendingStateIsAnswerable() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        assertTrue("the UI must be able to ask",
+            clock.contains("fun hasPending(context: Context)"))
+    }
+
+    @Test fun theJournalShowsWhatHappened() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        for (event in listOf("alarm_clock_deferred", "alarm_clock_added")) {
+            assertTrue("$event must be recorded", clock.contains(event))
+        }
+    }
+}
 }

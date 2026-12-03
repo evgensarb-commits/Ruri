@@ -91,7 +91,13 @@ object AlarmScheduler {
         val context = appContext
             ?: return SystemClock.Result(false, false, "нет контекста приложения")
         val daily = alarm.kind == Alarms.KIND_DAILY
-        val result = SystemClock.register(context, alarm.label, atMs, daily, visibleAllowed)
+        // A visible Activity may start the clock app; a background context may not. Saying which one
+        // this is lets the tool explain the difference instead of reporting a permission failure.
+        val foreground = (context as? android.app.Activity)?.let { !it.isFinishing && !it.isDestroyed } ?: false
+        val result = SystemClock.register(
+            context, alarm.label, atMs, daily,
+            visibleAllowed = visibleAllowed && foreground
+        )
         SystemClock.log(root, alarm, atMs, result, now)
         return result
     }

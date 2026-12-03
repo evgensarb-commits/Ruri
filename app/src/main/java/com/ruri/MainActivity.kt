@@ -186,6 +186,14 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        // The clock app may only be opened from a visible screen, so a request that was refused while
+        // Ruri was in the background is delivered now, on this visit.
+        runCatching {
+            val delivered = SystemClock.flushPending(this)
+            if (delivered > 0) {
+                Toast.makeText(this, "Будильник добавлен в «Часы»: $delivered", Toast.LENGTH_SHORT).show()
+            }
+        }
         NetState.refresh(this)
         if (::web.isInitialized) {
             runCatching { Bridge().markCommanderSeen() }
