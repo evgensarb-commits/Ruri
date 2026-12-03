@@ -800,8 +800,7 @@ class MainActivity : AppCompatActivity() {
         fun exactAlarmAccessState(): String = JSONObject()
             .put("supported", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
             .put("granted", AlarmScheduler.exactAlarmAccessGranted(this@MainActivity))
-            .put("notifications_enabled", androidx.core.app.NotificationManagerCompat
-                .from(this@MainActivity).areNotificationsEnabled())
+            .put("notifications_enabled", AlarmScheduler.notificationsEnabled(this@MainActivity))
             .toString()
 
         @JavascriptInterface
