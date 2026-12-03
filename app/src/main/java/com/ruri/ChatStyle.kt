@@ -433,6 +433,41 @@ object ChatStyle {
             "изображение уже описано в контексте — опирайся на это описание.\n"
     }
 
+    /** True when the Commander asked for an alarm or a reminder. */
+    fun wantsAlarm(text: String): Boolean {
+        if (text.isBlank()) return false
+        val lowered = text.lowercase()
+        val markers = listOf(
+            "будильник", "разбуди", "напомни", "напомина", "через час", "через полчаса",
+            "через двадцать", "через пятнадцать", "через десять", "завтра в", "сегодня в",
+            "поставь будильник", "разбуди меня", "не проспать", "к утру"
+        )
+        if (markers.any(lowered::contains)) return true
+        // "в 7", "в 07:30", "к 9 утра" — a bare clock time is a request by itself.
+        return Regex("(^|\\s)(в|к)\\s+\\d{1,2}([:.]\\d{2})?(\\s|$)").containsMatchIn(lowered)
+    }
+
+    /**
+     * Alarm tool contract, advertised only when an alarm was actually asked for.
+     *
+     * An always-available set_alarm would invite her to schedule things nobody asked for, which is
+     * the same reasoning that keeps page reading and document reading conditional.
+     */
+    fun alarmHint(commanderText: String): String {
+        if (!wantsAlarm(commanderText)) return ""
+        return "БУДИЛЬНИКИ И НАПОМИНАНИЯ. Ты умеешь ставить будильники сама. Верни ровно один " +
+            "JSON-объект:\n" +
+            "{\"action\":\"set_alarm\",\"at\":\"07:30\",\"label\":\"разбудить\",\"kind\":\"once\"}\n" +
+            "\"at\" — когда: \"HH:MM\" (сегодня, а если время уже прошло — завтра), " +
+            "\"2026-12-05T07:30\", \"через 20 минут\", \"через 2 часа\". " +
+            "\"kind\": \"once\" (один раз) или \"daily\" (каждый день). " +
+            "\"label\" — короткая подпись, до 80 символов.\n" +
+            "Убрать будильник: {\"action\":\"cancel_alarm\",\"id\":\"<id>\"} — id приходит в ответе " +
+            "инструмента. Если id не знаешь, передай подпись или время — отменится единственное совпадение.\n" +
+            "После ответа инструмента назови время обычной прозой: «Разбужу тебя в 07:30». " +
+            "Не выдумывай: если инструмент не сработал — так и скажи.\n"
+    }
+
     fun chatDirective(
         root: File,
         commanderText: String = "",

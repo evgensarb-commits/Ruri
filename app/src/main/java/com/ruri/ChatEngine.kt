@@ -565,6 +565,7 @@ object ChatEngine {
                 ChatStyle.replyBudget(root, commanderText)
             ) +
             ChatStyle.webReadHint(commanderText) +
+            ChatStyle.alarmHint(commanderText) +
             // Only documents here: images are advertised separately, and mixing them meant a
             // markdown file could be listed as a document while an image was not.
             ChatStyle.documentHint(commanderText, DocReader.listDocumentNames(root)) +
