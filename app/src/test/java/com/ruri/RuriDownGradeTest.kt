@@ -336,12 +336,13 @@ class QueueRetryCadenceTest {
         val root = root()
         try {
             enqueue(root, "m2")
-            val delay = CommanderReplyQueue.recordFailure(root, "m2", "no_vpn", now = 5_000L)
+            // A genuinely unfixable problem: no amount of retrying supplies a key.
+            val delay = CommanderReplyQueue.recordFailure(root, "m2", "auth", now = 5_000L)
             assertEquals(0L, delay)
             val status = CommanderReplyQueue.status(root, now = 5_000L)
             assertTrue(status.optBoolean("manual_retry"))
-            assertEquals("no_vpn", status.optString("last_error_kind"))
-            assertTrue(status.optString("explanation").contains("VPN"))
+            assertEquals("auth", status.optString("last_error_kind"))
+            assertTrue(status.optString("explanation").contains("401"))
             // Nothing becomes due automatically, ever.
             assertNull(CommanderReplyQueue.nextDue(root, now = 999_999_999L))
             assertNull(CommanderReplyQueue.nextDelayMs(root, now = 5_000L))
@@ -487,11 +488,14 @@ class UiBridgeContractTest {
 
     @Test fun theScreenNeverStopsHerWork() {
         val activity = activity()
-        // The Commander's rule: she works always, screen or no screen. The old behaviour refused
-        // to retry while the app was backgrounded, which is exactly what was forbidden.
-        assertTrue("the in-process timer is still cancelled on pause to avoid a duplicate wake",
-            activity.contains("mainHandler.removeCallbacks(autoRetry)"))
-        assertFalse("but nothing may refuse work because the screen is off",
+        // The Commander's rule: she works always, screen or no screen. Dropping the scheduled
+        // retry on pause meant she stopped trying the moment the screen went off, which is exactly
+        // what was forbidden.
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        assertFalse("the retry must not be dropped when the screen goes off",
+            pause.contains("removeCallbacks(autoRetry)"))
+        assertFalse("and nothing may refuse work because the screen is off",
             activity.contains("if (!activityResumed) return"))
         // The durable path must still be armed regardless of the activity state.
         val scheduler = RepoSources.text("app/src/main/java/com/ruri/LifeScheduler.kt")
@@ -1521,8 +1525,10 @@ class RouterAiProviderTest {
 
     @Test fun vpnWarningOnlyAppliesToRouteway() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        // Requiring VPN on routerai would produce a permanent false "no_vpn" failure.
-        assertTrue(engine.contains("Route.requiresVpn(root)"))
+        // Requiring VPN on routerai produced a permanent false "no_vpn" failure, and the same
+        // reclassification turned a momentary tunnel hiccup into a message parked forever.
+        assertFalse("no route may be reclassified from the Android flag",
+            engine.contains("kind = \"no_vpn\""))
         assertFalse(engine.contains("Route.REQUIRES_VPN"))
     }
 }
@@ -2042,8 +2048,12 @@ class EmotionDeltaReachableTest {
     @Test fun theDeltaLineNeverReachesTheCommander() {
         val emotions = RepoSources.text("app/src/main/java/com/ruri/EmotionEngine.kt")
         val parser = emotions.substringAfter("fun parseAndStrip(").substringBefore("fun queryEmotions(")
-        // The raw marker has to be stripped from the visible reply.
-        assertTrue(parser.contains("reply.replace(m.value, \"\")"))
+        // The raw marker has to be stripped from the visible reply. The line, not just the
+        // matched text: a marker with no readable payload must disappear as well.
+        assertTrue("the marker must be looked for at all",
+            parser.contains("deltaMarker.find(text)"))
+        assertTrue("and the whole line removed",
+            parser.contains("text.removeRange(lineStart"))
     }
 }
 
@@ -3136,7 +3146,7 @@ class AlwaysWorkingTest {
                 .put("type", "message").put("who", "commander").put("text", "вопрос"))).optString("id")
             CommanderReplyQueue.enqueue(dir, id)
             // Terminal failure: the item waits for the «ПОВТОРИТЬ» button.
-            CommanderReplyQueue.recordFailure(dir, id, "no_vpn")
+            CommanderReplyQueue.recordFailure(dir, id, "auth")
 
             assertTrue("it is still pending", CommanderReplyQueue.hasPending(dir))
             assertFalse("but nothing will be retried automatically",
@@ -3878,7 +3888,7 @@ class JournalReadScopeTest {
         // The collection used a second, bracket-only prefix test, so in the chat path the tool
         // output was dropped and the follow-up carried the question with no material.
         assertTrue("must collect by the shared flag",
-            fn.contains("if (role == \"user\" && isToolResult) toolResults.add(m)"))
+            fn.contains("isToolResult -> toolResults.add(m)"))
         // The bracket prefix belongs to the shared flag exactly once; a second, separate test is
         // what dropped the chat path's result.
         // Plain counting: the needle contains a bracket, which a regex would read as a class.

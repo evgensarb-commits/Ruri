@@ -435,14 +435,14 @@ object EmotionEngine {
         // with a Russian key, which no channel could match, and her change vanished.
         val sb = StringBuilder("=== ТВОИ ЭМОЦИИ (0-100) ===\n")
         for (k in v.keys()) sb.append("• ").append(k).append(": ").append(v.optDouble(k).toInt()).append("\n")
+        sb.append("Настроение: ").append(moodLabel(v)).append("\n")
         sb.append("Имена каналов — английские, ровно как выше. lust — похоть: минимум 30, в обычном разговоре затухает сам, растёт только от пошлых тем и растёт быстро. affection — привязанность: долгая величина, сама к 50 не возвращается.\n")
-        sb.append("Шкала: 0=нет, 50=умеренно, 100=предел. Злость:0 спокойна/50 раздражена/100 в ярости. Грусть:0 лёгкая/50 печаль/100 тоска. Страх:0 уверена/50 тревожно/100 паника. Скука:0 занята/50 скучно/100 невыносимо. Тоска по командиру:0 не скучаю/50 скучаю/100 места не нахожу. Усталость:0 свежа/50 устала/100 вымотана. Желание:30 фон/60 томно/100 горит.\n")
         val d = drift(root)
         sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
         // The "no mandatory gesture" rule below is right for chat and wrong for a scene, where the
         // gesture is the content. Say which mode is in force instead of leaving the two to fight.
-        sb.append("Эмоции влияют на тон и выбор слов. Злость+грусть→суше/короче; скука и тоска и нежность→чаще инициируй; интерес→исследуй; усталость→короче/реже.\n")
+        sb.append("Эмоции влияют на тон и выбор слов. anger+sadness→суше и короче; boredom, longing и affection→чаще инициируй; interest→исследуй; fatigue→короче и реже.\n")
         if (ChatStyle.roleplayEnabled(root)) {
             sb.append("СЕЙЧАС ИДЁТ СЦЕНА: числа выше — внутренние. Они задают, что ты делаешь и " +
                 "насколько резко, но описывать надо действие и тело, а не собственное состояние.\n")
@@ -557,9 +557,20 @@ object EmotionEngine {
                 deltaSynonyms.containsKey(name) -> deltaSynonyms.getValue(name)
                 else -> name
             }
-            out.put(target, parsed.optDouble(key, 0.0))
+            // org.json accepts "affection":+5 but stores the value as the STRING "+5", and
+            // optDouble on a String returns the default. So an explicit plus sign — the most
+            // natural way to write an increase — silently became zero, which is exactly why
+            // affection never moved no matter what she reported changing.
+            out.put(target, numberValue(parsed.opt(key)))
         }
         return out
+    }
+
+    /** Reads a channel value whether the model wrote a number, a string or an explicit plus. */
+    private fun numberValue(value: Any?): Double = when (value) {
+        is Number -> value.toDouble()
+        is String -> value.trim().removePrefix("+").toDoubleOrNull() ?: 0.0
+        else -> 0.0
     }
 
     private fun parseLenient(raw: String): JSONObject? {
