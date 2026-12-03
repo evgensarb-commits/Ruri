@@ -170,7 +170,8 @@ class AlarmsTest {
 
         val fired = Alarms.fire(root, alarm, todayAt(7, 30, 5))
         assertEquals("a daily reminder survives its own firing", Alarms.STATE_ACTIVE, fired!!.state)
-        assertEquals("daily", stored(root)[0].optString("state"))
+        assertEquals("and the file agrees it is still waiting", Alarms.STATE_ACTIVE,
+            stored(root)[0].optString("state"))
         assertEquals("and waits for tomorrow", todayAt(7, 30) + 24 * 3_600_000L,
             Alarms.nextTriggerMs(fired, todayAt(7, 30, 5)))
 

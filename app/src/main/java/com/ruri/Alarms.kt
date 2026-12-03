@@ -406,9 +406,17 @@ object Alarms {
         return null
     }
 
+    /**
+     * Accepted absolute shapes.
+     *
+     * Both `T` and `t` are listed: the caller lower-cases the phrase before matching keywords, so
+     * an ISO timestamp arrives as "2026-12-05t07:30" and the quoted uppercase literal never matched.
+     */
     private val DATE_TIME_PATTERNS = listOf(
         "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd't'HH:mm:ss",
         "yyyy-MM-dd'T'HH:mm",
+        "yyyy-MM-dd't'HH:mm",
         "yyyy-MM-dd HH:mm",
         "dd.MM.yyyy HH:mm"
     )
