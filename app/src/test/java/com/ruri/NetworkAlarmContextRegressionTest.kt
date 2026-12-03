@@ -24,6 +24,10 @@ class NetworkRetryPolicyRegressionTest {
     @Test fun chatProviderWaitHasNoReadTimeoutButDiagnosticProbesRemainBounded() {
         assertEquals(0, Transport.READ_TIMEOUT_MS)
         assertEquals(20_000, Transport.PROBE_READ_TIMEOUT_MS)
+        val transport = RepoSources.text("app/src/main/java/com/ruri/Transport.kt")
+        assertFalse("chat completion must not gate requests on a separate DNS preflight",
+            transport.contains("InetAddress.getAllByName"))
+        assertTrue(transport.contains("connection.connect()"))
         val chat = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         assertFalse("the Android online flag must not block a Commander send", chat.contains("if (!NetState.online)"))
         assertFalse("a stale VPN flag must not reclassify the real provider result",
@@ -169,5 +173,8 @@ class ChatContextContinuityRegressionTest {
         assertTrue(chat.contains("(^_^;)"))
         assertTrue(chat.contains("не используй обычные Unicode emoji") || chat.contains("Unicode emoji-пиктограммы"))
         assertTrue(thinker.contains("gyaru"))
+        val messenger = ChatStyle.messengerDirective()
+        assertTrue("text kaomoji must remain allowed in ordinary chat", messenger.contains("каомодзи"))
+        assertTrue(messenger.contains("(^_^;)"))
     }
 }
