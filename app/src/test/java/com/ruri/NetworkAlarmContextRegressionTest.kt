@@ -13,10 +13,15 @@ import org.junit.Test
 
 class NetworkRetryPolicyRegressionTest {
     @Test fun networkAndVpnHintsAreNeverTerminalDeliveryFailures() {
-        for (kind in listOf("offline", "no_vpn", "network", "timeout", "server", "rate_limit", "empty_response")) {
+        for (kind in listOf(
+            "offline", "no_vpn", "network", "timeout", "server", "rate_limit", "empty_response",
+            "no_credits", "quota", "forbidden", "region"
+        )) {
             assertFalse("$kind must keep automatic retries", RetryPolicy.isTerminal(kind))
             assertTrue("$kind must retry", RetryPolicy.autoDelayMs(kind) > 0L)
         }
+        assertEquals(RetryPolicy.PROVIDER_QUOTA_RETRY_DELAY_MS, RetryPolicy.autoDelayMs("quota"))
+        assertEquals(RetryPolicy.PROVIDER_ACCESS_RETRY_DELAY_MS, RetryPolicy.autoDelayMs("region"))
         assertTrue(RetryPolicy.isTerminal("auth"))
         assertTrue(RetryPolicy.isTerminal("no_key"))
     }
