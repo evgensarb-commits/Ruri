@@ -383,8 +383,8 @@ object FactExtractor {
             require(baseUrl.startsWith("https://", ignoreCase = true)) { "Provider endpoint must use HTTPS" }
             connection = (URL(baseUrl + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 15000
-                readTimeout = 25000
+                connectTimeout = Transport.CONNECT_TIMEOUT_MS
+                readTimeout = Transport.READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")

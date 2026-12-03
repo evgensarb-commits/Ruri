@@ -270,6 +270,9 @@ object Thinker {
         }
         val (replyWithoutDecision, decision) = EmotionEngine.parseInitiativeDecision(reply)
         val (cleanedReply, emotionDelta) = EmotionEngine.parseAndStrip(replyWithoutDecision)
+        if (emotionDelta == null && EmotionEngine.hadDeltaMarker(replyWithoutDecision)) {
+            appendEvent(root, "emotion_delta_unreadable", JSONObject().put("source", "autonomous"))
+        }
         val emotion = if (emotionDelta != null) EmotionEngine.applyDelta(root, emotionDelta, "thought") else null
         val (cleanThought, diaryTexts, _) = ToolLoop.stripActions(cleanedReply)
         val diaryText = cleanThought.ifBlank {
@@ -481,8 +484,8 @@ object Thinker {
             require(baseUrl.startsWith("https://", ignoreCase = true)) { "Provider endpoint must use HTTPS" }
             connection = (URL(baseUrl + "/chat/completions").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 18000
-                readTimeout = 35000
+                connectTimeout = Transport.CONNECT_TIMEOUT_MS
+                readTimeout = Transport.READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 val key = model.optString("api_key")

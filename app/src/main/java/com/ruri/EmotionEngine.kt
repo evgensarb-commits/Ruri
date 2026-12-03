@@ -16,10 +16,14 @@ object EmotionEngine {
 
     private fun defaults() = JSONObject().put("schema_version", 2)
         .put("channels", JSONObject()
-            .put("joy", ch(0, 100, 50, 6)).put("affection", ch(0, 100, 50, 12))
+            // affection is attachment, not a mood: a 12-hour half-life pulled every gain back to
+            // 50 within a day, so it looked frozen no matter what she reported changing.
+            .put("joy", ch(0, 100, 50, 6)).put("affection", ch(0, 100, 50, 120))
             .put("anger", ch(0, 100, 10, 3)).put("sadness", ch(0, 100, 20, 8))
             .put("anxiety", ch(0, 100, 20, 4)).put("interest", ch(0, 100, 30, 2))
-            .put("boredom", ch(0, 100, 20, 1)).put("desire", ch(30, 100, 30, 6))
+            // lust: floor of 30 and a short half-life, so it fades on its own in an ordinary
+            // conversation and only a lewd exchange pushes it up.
+            .put("boredom", ch(0, 100, 20, 1)).put("lust", ch(30, 100, 30, 2))
             .put("fatigue", ch(0, 100, 20, 4)).put("longing", ch(0, 100, 20, 6)))
         .put("drift", JSONObject()
             .put("activity_fatigue", 3).put("activity_boredom_relief", 6)
@@ -36,8 +40,9 @@ object EmotionEngine {
             .put("search_fail_anger", 6).put("search_fail_anxiety", 3)
             .put("ignored_anger", 12).put("ignored_sadness", 10)
             .put("reply_anger_relief", 8).put("reply_sadness_relief", 6).put("reply_joy", 5)
-            .put("desire_flirt_commander", 12).put("desire_evening_per_h", 1.5)
-            .put("desire_from_affection_per_h", 1).put("desire_nsfw_window", 10)
+            // Lust answers to the conversation only: no clock and no affection feed it.
+            .put("lust_from_flirt", 18).put("lust_from_adult_topic", 25)
+            .put("lust_fall_plain_message", 6).put("affection_from_close_talk", 2)
             .put("base_initiative_h", 3.5).put("base_cooldown_h", 3)
             .put("thought_threshold", 18).put("thought_gamma", 0.9).put("thought_cooldown_min", 12)
             // Diary cadence. Routine thoughts cannot be written faster than this, fatigue
@@ -53,7 +58,8 @@ object EmotionEngine {
             .put("anger", JSONArray().put("зл").put("бесит").put("раздраж").put("достал"))
             .put("anxiety", JSONArray().put("тревож").put("боюсь").put("страш").put("беспоко"))
             .put("affection", JSONArray().put("люблю").put("нежн").put("обним"))
-            .put("desire", JSONArray().put("хочу тебя").put("томн").put("возбужд").put("целую").put("малыш").put("пошл").put("секс").put("кис"))
+            .put("lust", JSONArray().put("хочу тебя").put("томн").put("возбужд").put("целую").put("малыш").put("пошл").put("секс").put("кис")
+                .put("трахн").put("вымокл").put("мокрая").put("течёт").put("внутрь").put("глубже").put("стонала"))
             .put("longing", JSONArray().put("скучаю по тебе").put("тоскую").put("не хватает тебя").put("скучаю")))
 
     @Synchronized
@@ -65,11 +71,21 @@ object EmotionEngine {
         // recreating hurt/calm in every state snapshot after the value migration below.
         cc.remove("hurt")
         cc.remove("calm")
+        // desire became lust. Without this the numbers stayed under the old key while the new
+        // channel started from its base, which is exactly how a value looks frozen.
+        if (cc.has("desire") && !cc.has("lust")) {
+            cc.put("lust", cc.optJSONObject("desire"))
+            cc.remove("desire")
+        }
         for (k in dc.keys()) if (!cc.has(k)) cc.put(k, dc.get(k))
         val st = readState(root); val v = st.optJSONObject("values") ?: JSONObject()
         if (v.has("hurt")) { val h = v.optDouble("hurt", 0.0)
             v.put("anger", v.optDouble("anger", 0.0) + h / 2); v.put("sadness", v.optDouble("sadness", 0.0) + h / 2); v.remove("hurt") }
         v.remove("calm")
+        if (v.has("desire") && !v.has("lust")) {
+            v.put("lust", v.optDouble("desire", 30.0))
+            v.remove("desire")
+        }
         for (k in cc.keys()) if (!v.has(k)) v.put(k, cc.optJSONObject(k).optDouble("base", 50.0))
         if (!cfg.optBoolean("fatigue_reset_v1", false)) {
             v.put("fatigue", 50.0)
@@ -82,6 +98,10 @@ object EmotionEngine {
             for (i in 0 until da.length()) { val w = da.optString(i); var found = false
                 for (j in 0 until arr.length()) if (arr.optString(j) == w) found = true
                 if (!found) arr.put(w) } }
+        if (cl.has("desire") && !cl.has("lust")) {
+            cl.put("lust", cl.optJSONArray("desire"))
+            cl.remove("desire")
+        }
         cfg.put("schema_version", 2)
         FileManager.write(root, CONFIG, cfg.toString(2))
         val now = System.currentTimeMillis()
@@ -175,7 +195,7 @@ object EmotionEngine {
         val lastTick = st.optLong("last_tick_at", 0L).takeIf { it > 0L } ?: now
         val dtH = ((now - lastTick) / HOUR).coerceAtLeast(0.0)
         // Silence pressure only accumulates after the latest real Commander message.
-        // Keep fatigue and time-of-day desire on wall-clock time; conversation relieves
+        // Keep fatigue on wall-clock time; conversation relieves
         // boredom/longing and must also stop their silence timer from running retroactively.
         val silenceStart = if (lastSeen > 0L) maxOf(lastTick, lastSeen) else lastTick
         val silenceDtH = ((now - silenceStart) / HOUR).coerceAtLeast(0.0)
@@ -190,10 +210,8 @@ object EmotionEngine {
                 delta.put("boredom", growth)
                 delta.put("longing", growth)
             }
-            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-            if (hour in 20..23 || hour in 0..4) delta.put("desire", d.optDouble("desire_evening_per_h", 1.5) * dtH)
-            if (readValues(root).optDouble("affection", 0.0) > 70.0)
-                delta.put("desire", delta.optDouble("desire", 0.0) + d.optDouble("desire_from_affection_per_h", 1.0) * dtH)
+            // Lust is not fed by the hour or by affection any more. It was rising on a timetable,
+            // which is the opposite of what it means: it should answer the conversation.
         }
         if (delta.length() > 0) applyDelta(root, delta, "life")
         val s2 = readState(root)
@@ -233,15 +251,27 @@ object EmotionEngine {
         if (msgId.isNotBlank() && l4.optString("last_emotion_msg_id") == msgId) return
 
         val d = drift(root); val q = text.lowercase(); val delta = JSONObject()
-        val lex = config(root).optJSONObject("lexicon")?.optJSONArray("desire") ?: JSONArray()
+        val lex = config(root).optJSONObject("lexicon")?.optJSONArray("lust") ?: JSONArray()
+        var lewd = false
         for (i in 0 until lex.length()) {
             if (q.contains(lex.optString(i).lowercase())) {
-                delta.put("desire", d.optDouble("desire_flirt_commander", 12.0))
+                delta.put("lust", d.optDouble("lust_from_flirt", 18.0))
+                lewd = true
                 break
             }
         }
         if (RouteSelector.isAdultTopic(text)) {
-            delta.put("desire", delta.optDouble("desire", 0.0) + d.optDouble("desire_nsfw_window", 10.0))
+            // Both signals stack: a message that is plainly lewd must lift lust fast, not gently.
+            delta.put("lust", delta.optDouble("lust", 0.0) + d.optDouble("lust_from_adult_topic", 25.0))
+            lewd = true
+        }
+        if (!lewd) {
+            // Nothing lewd: let it fall, so it only stays high while it is being earned.
+            delta.put("lust", -d.optDouble("lust_fall_plain_message", 6.0))
+        }
+        if (lewd) {
+            // A lewd exchange also warms her towards him.
+            delta.put("affection", d.optDouble("affection_from_close_talk", 2.0))
         }
         val satisfaction = 100.0 / d.optDouble("messages_to_satisfy", 8.0)
         delta.put("fatigue", delta.optDouble("fatigue", 0.0) + d.optDouble("activity_fatigue_message", 4.0))
@@ -290,7 +320,7 @@ object EmotionEngine {
         v.optDouble("joy", 0.0) > 60 && v.optDouble("affection", 0.0) > 60 -> "ласковая"
         v.optDouble("interest", 0.0) > 60 -> "увлечённая"
         v.optDouble("boredom", 0.0) > 60 -> "скучающая"
-        v.optDouble("desire", 0.0) > 60 -> "томная"
+        v.optDouble("lust", 0.0) > 60 -> "томная"
         v.optDouble("fatigue", 0.0) > 70 -> "уставшая"
         else -> "собранная"
     }
@@ -401,26 +431,36 @@ object EmotionEngine {
 
     fun promptSection(root: File): String {
         val v = readValues(root)
-        val names = JSONObject().put("joy", "радость").put("affection", "нежность").put("anger", "злость")
-            .put("sadness", "грусть").put("anxiety", "страх").put("interest", "интерес").put("boredom", "скука")
-            .put("desire", "желание").put("fatigue", "усталость").put("longing", "тоска по командиру")
+        // English channel names only. Russian labels meant she sometimes wrote the delta
+        // with a Russian key, which no channel could match, and her change vanished.
         val sb = StringBuilder("=== ТВОИ ЭМОЦИИ (0-100) ===\n")
-        for (k in v.keys()) sb.append("• ").append(names.optString(k, k)).append(": ").append(v.optDouble(k).toInt()).append("\n")
+        for (k in v.keys()) sb.append("• ").append(k).append(": ").append(v.optDouble(k).toInt()).append("\n")
         sb.append("Настроение: ").append(moodLabel(v)).append("\n")
-        sb.append("Шкала: 0=нет, 50=умеренно, 100=предел. Злость:0 спокойна/50 раздражена/100 в ярости. Грусть:0 лёгкая/50 печаль/100 тоска. Страх:0 уверена/50 тревожно/100 паника. Скука:0 занята/50 скучно/100 невыносимо. Тоска по командиру:0 не скучаю/50 скучаю/100 места не нахожу. Усталость:0 свежа/50 устала/100 вымотана. Желание:30 фон/60 томно/100 горит.\n")
+        sb.append("ШКАЛА. 0=нет, 50=умеренно, 100=предел. Что значит каждый канал: " +
+            "joy — ровно, тепло, ликую; anger — спокойна, раздражена, в ярости; " +
+            "sadness — ровно, грустно, убита; anxiety — спокойна, тревожно, паника; " +
+            "affection — безразличие, тепло, привязана до боли; " +
+            "interest — безразлично, любопытно, захвачена; " +
+            "boredom — занята, скучно, невыносимо; " +
+            "fatigue — бодра, устала, вымотана; " +
+            "longing — не скучаю, скучаю, места себе не нахожу; " +
+            "lust — минимум 30, влечёт, страсть.\n")
+        sb.append("Имена каналов — английские, ровно как выше. lust — похоть: минимум 30, в обычном разговоре затухает сам, растёт только от пошлых тем и растёт быстро. affection — привязанность: долгая величина, сама к 50 не возвращается.\n")
         val d = drift(root)
         sb.append("Давление скуки+тоски: ").append(pressure(root).toInt()).append("/100. Порог инициативы: ").append(d.optDouble("initiative_threshold", 40.0).toInt()).append(".\n")
         sb.append("Когда решаешь писать командиру или подумать, можешь добавить строку INITIATIVE_DECISION: write|think|veto: причина. veto = отложить по своей причине (автономия).\n")
         // The "no mandatory gesture" rule below is right for chat and wrong for a scene, where the
         // gesture is the content. Say which mode is in force instead of leaving the two to fight.
-        sb.append("Эмоции влияют на тон и выбор слов. Злость+грусть→суше/короче; скука и тоска и нежность→чаще инициируй; интерес→исследуй; усталость→короче/реже.\n")
+        sb.append("Эмоции влияют на тон и выбор слов. anger+sadness→суше и короче; boredom, longing и affection→чаще инициируй; interest→исследуй; fatigue→короче и реже.\n")
         if (ChatStyle.roleplayEnabled(root)) {
             sb.append("СЕЙЧАС ИДЁТ СЦЕНА: числа выше — внутренние. Они задают, что ты делаешь и " +
                 "насколько резко, но описывать надо действие и тело, а не собственное состояние.\n")
         } else {
             sb.append("Это обычная переписка: обязательной ремарки-жеста в начале сообщения не нужно.\n")
         }
-        sb.append("В конце ответа отдельной строкой можешь добавить EMOTION_DELTA: {\"joy\":-10,\"anger\":15} (знаковые целые, каналы выше). Строка не показывается командиру.\n")
+                sb.append("ХОЧЕШЬ ИЗМЕНИТЬ ЭМОЦИИ — в самом конце ответа одна строка, и только так:\n")
+        sb.append("EMOTION_DELTA: {\"joy\":-10,\"affection\":+5,\"lust\":+15}\n")
+        sb.append("Английские имена каналов из списка выше, целые числа, знак можно ставить, фигурные скобки на той же строке, ничего после. Эта строка НЕ показывается Командиру. Если написать её иначе, она попадёт в текст сообщения.\n")
         return sb.toString()
     }
 
@@ -432,10 +472,127 @@ object EmotionEngine {
             (match.groupValues[1] + if (detail.isNotBlank()) ": $detail" else "")
     }
 
+    /** Matches the marker however it is spelled or dressed up. */
+    private val deltaMarker = Regex("(?i)emotion[_\\s-]?delta")
+
+    /** Russian channel names mapped onto the real ones. */
+    private val deltaSynonyms = mapOf(
+        "нежность" to "affection", "привязанность" to "affection", "любовь" to "affection",
+        "похоть" to "lust", "желание" to "lust", "возбуждение" to "lust", "страсть" to "lust",
+        "радость" to "joy", "злость" to "anger", "гнев" to "anger", "раздражение" to "anger",
+        "грусть" to "sadness", "печаль" to "sadness", "тоска" to "longing", "тревога" to "anxiety",
+        "страх" to "anxiety", "интерес" to "interest", "скука" to "boredom", "усталость" to "fatigue"
+    )
+
+    /** The real channel names, so a synonym can be mapped without re-reading the config. */
+    private val deltaChannels = setOf(
+        "joy", "affection", "anger", "sadness", "anxiety", "interest",
+        "boredom", "lust", "fatigue", "longing"
+    )
+
+    /** True when the reply carried the marker at all, whatever came of reading it. */
+    fun hadDeltaMarker(reply: String): Boolean = deltaMarker.containsMatchIn(reply)
+
+    /**
+     * Splits the mood line off a reply and reads the numbers out of it.
+     *
+     * The old version accepted exactly `EMOTION_DELTA: {...}` at the start of a line and nothing
+     * else. A model that put the JSON on the next line, wrapped the marker in bold or backticks, or
+     * left a word after the brace kept the whole line: the Commander read her mood arithmetic as
+     * prose while the numbers were discarded. Both symptoms had this single cause.
+     */
     fun parseAndStrip(reply: String): Pair<String, JSONObject?> {
-        val m = Regex("(?m)^EMOTION_DELTA:\\s*(\\{.*\\})\\s*$").find(reply) ?: return reply to null
-        val delta = runCatching { JSONObject(m.groupValues[1]) }.getOrNull()
-        return reply.replace(m.value, "").trim() to delta
+        var text = reply
+        var delta: JSONObject? = null
+        var pass = 0
+        while (pass++ < 6) {
+            val marker = deltaMarker.find(text) ?: break
+            val lineStart = text.lastIndexOf('\n', marker.range.first).let { if (it < 0) 0 else it + 1 }
+            val open = text.indexOf('{', marker.range.last + 1)
+            val close = if (open >= 0) matchingBrace(text, open) else -1
+            val lineEnd = text.indexOf('\n', marker.range.first).let { if (it < 0) text.length else it }
+            if (open < 0 || close < 0) {
+                // The marker without readable numbers: remove the line so it cannot reach him.
+                text = text.removeRange(lineStart, (lineEnd + 1).coerceAtMost(text.length))
+                continue
+            }
+            if (delta == null) delta = readDelta(text.substring(open, close + 1))
+            // Prose the model wrote after the numbers on the same line is his to keep. When the
+            // JSON sat on a later line the brace is past the line end, and slicing would throw.
+            val tail = if (close < lineEnd) text.substring(close + 1, lineEnd).trim() else ""
+            text = text.removeRange(lineStart, close + 1)
+            if (tail.isNotEmpty()) {
+                text = text.substring(0, lineStart) + tail + " " + text.substring(lineStart)
+            }
+        }
+        return text.trim().replace(Regex("\n{3,}"), "\n\n") to delta
+    }
+
+    /** Index of the brace closing the object opened at [open], ignoring braces inside strings. */
+    private fun matchingBrace(text: String, open: Int): Int {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in open until text.length) {
+            val c = text[i]
+            if (inString) {
+                if (escaped) escaped = false
+                else if (c == '\\') escaped = true
+                else if (c == '"') inString = false
+                continue
+            }
+            when (c) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> { depth--; if (depth == 0) return i }
+            }
+        }
+        return -1
+    }
+
+    /**
+     * Reads the numbers, repairing the shapes models actually produce.
+     *
+     * An explicit plus sign is the common case: `{"affection":+5}` is not valid JSON, and the old
+     * parser threw the whole delta away for it.
+     */
+    internal fun readDelta(raw: String): JSONObject? {
+        val parsed = parseLenient(raw) ?: return null
+        val out = JSONObject()
+        for (key in parsed.keys()) {
+            val name = key.trim().lowercase()
+            val target = when {
+                deltaChannels.contains(name) -> name
+                deltaSynonyms.containsKey(name) -> deltaSynonyms.getValue(name)
+                else -> name
+            }
+            // org.json accepts "affection":+5 but stores the value as the STRING "+5", and
+            // optDouble on a String returns the default. So an explicit plus sign — the most
+            // natural way to write an increase — silently became zero, which is exactly why
+            // affection never moved no matter what she reported changing.
+            out.put(target, numberValue(parsed.opt(key)))
+        }
+        return out
+    }
+
+    /** Reads a channel value whether the model wrote a number, a string or an explicit plus. */
+    private fun numberValue(value: Any?): Double = when (value) {
+        is Number -> value.toDouble()
+        is String -> value.trim().removePrefix("+").toDoubleOrNull() ?: 0.0
+        else -> 0.0
+    }
+
+    private fun parseLenient(raw: String): JSONObject? {
+        runCatching { return JSONObject(raw) }
+        val fixed = raw
+            .replace(Regex(":\\s*\\+"), ": ")
+            .replace('\'', '"')
+            .replace(Regex(",\\s*}"), "}")
+            .replace(Regex("([{,]\\s*)([A-Za-z_][A-Za-z0-9_]*)\\s*:")) { m ->
+                m.groupValues[1] + '"' + m.groupValues[2] + '"' + ":"
+            }
+        runCatching { return JSONObject(fixed) }
+        return null
     }
 
     fun queryEmotions(root: File, query: String): Set<String> {

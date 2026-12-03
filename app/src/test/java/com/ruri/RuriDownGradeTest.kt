@@ -141,18 +141,36 @@ class RetryPolicyTest {
         }
     }
 
-    @Test fun terminalFailuresNeverAutoRetry() {
-        for (kind in listOf("no_vpn", "quota", "auth", "no_credits", "forbidden", "region",
-            "bad_request", "no_key", "offline", "config", "refusal")) {
+    @Test fun onlyRealConfigurationProblemsAreFinal() {
+        for (kind in listOf("no_key", "auth", "bad_request", "config", "refusal")) {
             assertTrue("$kind must be terminal", RetryPolicy.isTerminal(kind))
             assertEquals(0L, RetryPolicy.autoDelayMs(kind))
         }
     }
 
+    @Test fun providerStatesClearThemselvesSoSheKeepsKnocking() {
+        // These used to be final, which parked the Commander's message behind a button even though
+        // every one of them can resolve without anybody touching the phone.
+        for (kind in listOf("offline", "no_vpn", "quota", "no_credits", "forbidden", "region")) {
+            assertFalse("$kind must not be final", RetryPolicy.isTerminal(kind))
+            assertTrue("$kind must be retried", RetryPolicy.isRetryable(kind))
+            assertTrue("$kind needs a delay", RetryPolicy.autoDelayMs(kind) > 0L)
+        }
+    }
+
     @Test fun attemptCapConvertsTransientIntoManual() {
         assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 1))
-        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS - 1))
+        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 30))
+        // The cadence relaxes rather than surrendering: a provider outage can last a while and she
+        // must still be the one who tries again.
+        assertEquals(60_000L, RetryPolicy.autoDelayMs("server", 31))
+        assertEquals(60_000L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS - 1))
         assertEquals(0L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS))
+    }
+
+    @Test fun theAttemptCapIsGenerousEnoughToOutlastAnOutage() {
+        // Ten minutes of trying was the old behaviour; that is not "keeps knocking".
+        assertTrue(RetryPolicy.MAX_AUTO_ATTEMPTS >= 500)
     }
 
     @Test fun explanationsNameTheConcreteProblem() {
@@ -318,12 +336,13 @@ class QueueRetryCadenceTest {
         val root = root()
         try {
             enqueue(root, "m2")
-            val delay = CommanderReplyQueue.recordFailure(root, "m2", "no_vpn", now = 5_000L)
+            // A genuinely unfixable problem: no amount of retrying supplies a key.
+            val delay = CommanderReplyQueue.recordFailure(root, "m2", "auth", now = 5_000L)
             assertEquals(0L, delay)
             val status = CommanderReplyQueue.status(root, now = 5_000L)
             assertTrue(status.optBoolean("manual_retry"))
-            assertEquals("no_vpn", status.optString("last_error_kind"))
-            assertTrue(status.optString("explanation").contains("VPN"))
+            assertEquals("auth", status.optString("last_error_kind"))
+            assertTrue(status.optString("explanation").contains("401"))
             // Nothing becomes due automatically, ever.
             assertNull(CommanderReplyQueue.nextDue(root, now = 999_999_999L))
             assertNull(CommanderReplyQueue.nextDelayMs(root, now = 5_000L))
@@ -469,11 +488,14 @@ class UiBridgeContractTest {
 
     @Test fun theScreenNeverStopsHerWork() {
         val activity = activity()
-        // The Commander's rule: she works always, screen or no screen. The old behaviour refused
-        // to retry while the app was backgrounded, which is exactly what was forbidden.
-        assertTrue("the in-process timer is still cancelled on pause to avoid a duplicate wake",
-            activity.contains("mainHandler.removeCallbacks(autoRetry)"))
-        assertFalse("but nothing may refuse work because the screen is off",
+        // The Commander's rule: she works always, screen or no screen. Dropping the scheduled
+        // retry on pause meant she stopped trying the moment the screen went off, which is exactly
+        // what was forbidden.
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        assertFalse("the retry must not be dropped when the screen goes off",
+            pause.contains("removeCallbacks(autoRetry)"))
+        assertFalse("and nothing may refuse work because the screen is off",
             activity.contains("if (!activityResumed) return"))
         // The durable path must still be armed regardless of the activity state.
         val scheduler = RepoSources.text("app/src/main/java/com/ruri/LifeScheduler.kt")
@@ -1503,8 +1525,10 @@ class RouterAiProviderTest {
 
     @Test fun vpnWarningOnlyAppliesToRouteway() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        // Requiring VPN on routerai would produce a permanent false "no_vpn" failure.
-        assertTrue(engine.contains("Route.requiresVpn(root)"))
+        // Requiring VPN on routerai produced a permanent false "no_vpn" failure, and the same
+        // reclassification turned a momentary tunnel hiccup into a message parked forever.
+        assertFalse("no route may be reclassified from the Android flag",
+            engine.contains("kind = \"no_vpn\""))
         assertFalse(engine.contains("Route.REQUIRES_VPN"))
     }
 }
@@ -2024,8 +2048,12 @@ class EmotionDeltaReachableTest {
     @Test fun theDeltaLineNeverReachesTheCommander() {
         val emotions = RepoSources.text("app/src/main/java/com/ruri/EmotionEngine.kt")
         val parser = emotions.substringAfter("fun parseAndStrip(").substringBefore("fun queryEmotions(")
-        // The raw marker has to be stripped from the visible reply.
-        assertTrue(parser.contains("reply.replace(m.value, \"\")"))
+        // The raw marker has to be stripped from the visible reply. The line, not just the
+        // matched text: a marker with no readable payload must disappear as well.
+        assertTrue("the marker must be looked for at all",
+            parser.contains("deltaMarker.find(text)"))
+        assertTrue("and the whole line removed",
+            parser.contains("text.removeRange(lineStart"))
     }
 }
 
@@ -3118,7 +3146,7 @@ class AlwaysWorkingTest {
                 .put("type", "message").put("who", "commander").put("text", "вопрос"))).optString("id")
             CommanderReplyQueue.enqueue(dir, id)
             // Terminal failure: the item waits for the «ПОВТОРИТЬ» button.
-            CommanderReplyQueue.recordFailure(dir, id, "no_vpn")
+            CommanderReplyQueue.recordFailure(dir, id, "auth")
 
             assertTrue("it is still pending", CommanderReplyQueue.hasPending(dir))
             assertFalse("but nothing will be retried automatically",
@@ -3860,7 +3888,7 @@ class JournalReadScopeTest {
         // The collection used a second, bracket-only prefix test, so in the chat path the tool
         // output was dropped and the follow-up carried the question with no material.
         assertTrue("must collect by the shared flag",
-            fn.contains("if (role == \"user\" && isToolResult) toolResults.add(m)"))
+            fn.contains("isToolResult -> toolResults.add(m)"))
         // The bracket prefix belongs to the shared flag exactly once; a second, separate test is
         // what dropped the chat path's result.
         // Plain counting: the needle contains a bracket, which a regex would read as a class.
@@ -3879,7 +3907,9 @@ class JournalReadScopeTest {
         val fn = engine.substringAfter("internal fun leanFollowup(")
             .substringBefore("internal fun isActionJson(")
         // The question must survive, otherwise she answers whatever the tool happened to return.
-        assertTrue(fn.contains("if (lastCommander != null) out.put(lastCommander)"))
+        // The recent exchange must survive; keeping only the last message is the defect.
+        assertTrue("the dialogue must be collected",
+            fn.contains("dialogue.takeLast(keepTurns"))
         assertTrue(fn.contains("toolResults.takeLast(6)"))
     }
 }
@@ -4246,6 +4276,326 @@ class SceneWritingTest {
         val joined = (0 until examples.length()).joinToString(" ") { examples.optString(it) }
         assertTrue("a sample must show a position", joined.contains("колени разведены") || joined.contains("бёдра"))
         assertTrue("and must not be a metaphor", !joined.contains("волна удовольствия"))
+    }
+}
+
+/**
+ * Her mood arithmetic must never reach the Commander, and lust must answer the conversation.
+ *
+ * Both symptoms had one cause: the parser accepted exactly one spelling of the marker, so any
+ * other spelling stayed in the visible answer and its numbers were thrown away.
+ */
+class EmotionDeltaLeakTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-delta").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun parse(text: String) = EmotionEngine.parseAndStrip(text)
+
+    @Test fun thePlainFormIsRemovedAndApplied() {
+        val (visible, delta) = parse("Ты пришёл. Я ждала.\nEMOTION_DELTA: {\"joy\":12,\"affection\":+5}")
+        assertEquals("Ты пришёл. Я ждала.", visible)
+        assertNotNull(delta)
+        assertEquals(12.0, delta!!.optDouble("joy"), 0.0)
+        assertEquals("an explicit plus sign must be read", 5.0, delta.optDouble("affection"), 0.0)
+    }
+
+    @Test fun theJsonOnTheNextLineIsRemovedAndApplied() {
+        val (visible, delta) = parse("И всё-таки я рада.\nEMOTION_DELTA:\n{\"joy\":-4}")
+        assertEquals("И всё-таки я рада.", visible)
+        assertNotNull("the numbers must not be lost", delta)
+        assertEquals(-4.0, delta!!.optDouble("joy"), 0.0)
+    }
+
+    @Test fun boldBackticksAndBulletsAreTolerated() {
+        for (form in listOf(
+            "Хорошо.\n**EMOTION_DELTA:** {\"joy\":3}",
+            "Хорошо.\n`EMOTION_DELTA: {\"joy\":3}`",
+            "Хорошо.\n- EMOTION_DELTA: {\"joy\":3}",
+            "Хорошо.\n**EMOTION_DELTA: {\"joy\":3}**",
+            "Хорошо.\n- emotion_delta: {\"joy\":3}"
+        )) {
+            val (visible, delta) = parse(form)
+            assertFalse("must not leak: $form", visible.contains("EMOTION_DELTA", ignoreCase = true))
+            assertNotNull("must still be read: $form", delta)
+            assertEquals("must still be read: $form", 3.0, delta!!.optDouble("joy"), 0.0)
+        }
+    }
+
+    @Test fun proseAfterTheNumbersSurvives() {
+        val (visible, delta) = parse("Ладно.\nEMOTION_DELTA: {\"joy\":3} целую тебя.")
+        assertNotNull(delta)
+        assertTrue("his prose must be kept: $visible", visible.contains("целую тебя"))
+        assertFalse(visible.contains("EMOTION_DELTA"))
+    }
+
+    @Test fun russianChannelNamesAreMapped() {
+        val (visible, delta) = parse("Тепло.\nEMOTION_DELTA: {\"нежность\":+7,\"похоть\":+20}")
+        assertEquals("Тепло.", visible)
+        assertNotNull(delta)
+        assertEquals("нежность must become affection", 7.0, delta!!.optDouble("affection"), 0.0)
+        assertEquals("похоть must become lust", 20.0, delta.optDouble("lust"), 0.0)
+    }
+
+    @Test fun anUnreadablePayloadIsStillRemoved() {
+        val raw = "Мысль про тебя.\nEMOTION_DELTA: я не люблю числа"
+        val (visible, delta) = parse(raw)
+        assertFalse("the marker must not reach the Commander", visible.contains("EMOTION_DELTA"))
+        assertEquals("Мысль про тебя.", visible)
+        assertNull(delta)
+        assertTrue("and it must be visible that something broke",
+            EmotionEngine.hadDeltaMarker(raw))
+    }
+
+    @Test fun aMarkerInsideASentenceIsAlsoRemoved() {
+        val (visible, delta) = parse("Слушай, EMOTION_DELTA: {\"joy\":5} и правда хорошо.")
+        assertFalse(visible.contains("EMOTION_DELTA"))
+        assertNotNull(delta)
+        assertEquals(5.0, delta!!.optDouble("joy"), 0.0)
+    }
+
+    @Test fun theDeltaActuallyMovesAffection() {
+        val dir = root()
+        try {
+            // The Commander's complaint was that affection never moved off 50.
+            val result = EmotionEngine.applyDelta(dir, JSONObject().put("affection", 25.0), "test")
+            assertEquals("affection must rise",
+                75.0, result.getJSONObject("after").getDouble("affection"), 0.001)
+            assertEquals("and it must be reported as applied",
+                25.0, result.getJSONObject("delta").getDouble("affection"), 0.001)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun affectionIsStickierThanLust() {
+        val dir = root()
+        try {
+            val channels = JSONObject(FileManager.read(dir, "core/emotions.json")).getJSONObject("channels")
+            val affection = channels.getJSONObject("affection").getDouble("half_life_h")
+            val lust = channels.getJSONObject("lust").getDouble("half_life_h")
+            // Attachment is a long value; lust is a mood. A short affection half-life is what made
+            // every gain slide back to 50 within a day.
+            assertTrue("affection must outlast lust: $affection vs $lust", affection > lust * 10)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun lustNeverFallsBelowThirty() {
+        val dir = root()
+        try {
+            val result = EmotionEngine.applyDelta(dir, JSONObject().put("lust", -100.0), "test")
+            assertEquals(30.0, result.getJSONObject("after").getDouble("lust"), 0.0)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anOrdinaryMessageLetsLustFall() {
+        val dir = root()
+        try {
+            EmotionEngine.applyDelta(dir, JSONObject().put("lust", 40.0), "test")
+            val before = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            EmotionEngine.onCommanderMessage(dir, "привет, как дела")
+            val after = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            assertTrue("lust must fall on an ordinary message: $before -> $after", after < before)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aLewdMessageLiftsLustFast() {
+        val dir = root()
+        try {
+            val before = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            EmotionEngine.onCommanderMessage(dir, "хочу тебя прямо сейчас")
+            val after = EmotionEngine.readValues(dir).optDouble("lust", 0.0)
+            // Fast means materially, not gently: this is the reaction the Commander asked for.
+            assertTrue("lust must jump: $before -> $after", after >= before + 15.0)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun anOldConfigComesAcrossToLust() {
+        val dir = Files.createTempDirectory("ruri-lust-migration").toFile()
+        try {
+            FileManager.init(dir)
+            EmotionEngine.ensure(dir)
+            // Simulate an install that still carries the old channel and value.
+            val config = JSONObject(FileManager.read(dir, "core/emotions.json"))
+            val channels = config.getJSONObject("channels")
+            channels.put("desire", channels.getJSONObject("lust"))
+            channels.remove("lust")
+            FileManager.write(dir, "core/emotions.json", config.toString(2))
+            val state = JSONObject(FileManager.read(dir, "memory/L4_state.json"))
+            if (state.has("values")) state.getJSONObject("values").put("desire", 77.0)
+
+            EmotionEngine.ensure(dir)
+
+            val migrated = JSONObject(FileManager.read(dir, "core/emotions.json")).getJSONObject("channels")
+            assertTrue("the channel must be renamed", migrated.has("lust"))
+            assertFalse("and the old name must be gone", migrated.has("desire"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun thePromptNamesChannelsInEnglishOnly() {
+        val dir = root()
+        try {
+            val section = EmotionEngine.promptSection(dir)
+            assertTrue("the channel list must use the real keys", section.contains("lust:"))
+            for (russian in listOf("желание", "нежность", "радость", "злость", "скука")) {
+                assertFalse("no Russian channel name may remain: $russian", section.contains(russian))
+            }
+        } finally { dir.deleteRecursively() }
+    }
+}
+
+/**
+ * The follow-up request must still know what the conversation was about, the network flag must not
+ * decide that she cannot reach the model, and long answers must not be cut off at 35 seconds.
+ */
+class ReachabilityAndContextTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-reach").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun system(text: String = "system") = JSONObject().put("role", "system").put("content", text)
+    private fun user(text: String) = JSONObject().put("role", "user").put("content", text)
+    private fun assistant(text: String) = JSONObject().put("role", "assistant").put("content", text)
+
+    @Test fun theFollowUpKeepsTheRecentExchange() {
+        val messages = JSONArray()
+            .put(system("ТВОЯ АВТОБИОГРАФИЯ"))
+            .put(user("как дела"))
+            .put(assistant("нормально, а у тебя"))
+            .put(user("я прочитал ту книгу, о которой мы говорили"))
+            .put(user("РЕЗУЛЬТАТ ИНСТРУМЕНТА recall:\nнашёл кое-что"))
+
+        val lean = ChatEngine.leanFollowup(messages)
+        val joined = (0 until lean.length()).joinToString("|") { lean.getJSONObject(it).optString("content") }
+
+        assertTrue("her own previous reply must be there: $joined", joined.contains("нормально, а у тебя"))
+        assertTrue("and the earlier question: $joined", joined.contains("как дела"))
+        assertTrue("and the current one: $joined", joined.contains("книгу"))
+        assertTrue("and the tool result: $joined", joined.contains("РЕЗУЛЬТАТ ИНСТРУМЕНТА"))
+        assertTrue("with the system prompt first",
+            lean.getJSONObject(0).optString("content").contains("АВТОБИОГРАФИЯ"))
+    }
+
+    @Test fun theOrderStaysChronological() {
+        val messages = JSONArray()
+            .put(system())
+            .put(user("первый"))
+            .put(assistant("ответ"))
+            .put(user("второй"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val roles = (1 until lean.length()).map { lean.getJSONObject(it).optString("role") }
+        assertEquals(listOf("user", "assistant", "user"), roles)
+    }
+
+    @Test fun aToolResultIsNeverMistakenForTheQuestion() {
+        val messages = JSONArray()
+            .put(system())
+            .put(user("вопрос"))
+            .put(user("ИНСТРУМЕНТ НЕ СРАБОТАЛ read_raw"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val contents = (1 until lean.length()).map { lean.getJSONObject(it).optString("content") }
+        assertTrue("the question survives", contents.contains("вопрос"))
+        assertTrue("the failure notice survives", contents.any { it.startsWith("ИНСТРУМЕНТ НЕ СРАБОТАЛ") })
+    }
+
+    @Test fun theExtraSystemBlockIsKept() {
+        val messages = JSONArray()
+            .put(system("основной"))
+            .put(system("Ассоциативно найденные воспоминания"))
+            .put(user("вопрос"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val contents = (0 until lean.length()).map { lean.getJSONObject(it).optString("content") }
+        // The associative recall block is memory, not dialogue: dropping it wasted the search.
+        assertTrue("recall must survive: $contents", contents.any { it.contains("Ассоциативно") })
+    }
+
+    @Test fun noNetworkFlagDecidesThatSheCannotReachTheModel() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertFalse("the flag must not gate the request",
+            engine.contains("if (!NetState.online)"))
+        assertFalse("and must not turn a transient failure into \"no VPN\"",
+            engine.contains("kind = \"no_vpn\""))
+    }
+
+    @Test fun aDamagedMemoryLayerDoesNotStopTheAnswer() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val gate = engine.substringAfter("val messages = buildMessages(root, commanderMessageId, batteryPercent)")
+            .substringBefore("providerMessagesWithFullMemory")
+        // It may be recorded, but it must not throw before the request is made.
+        assertFalse("memory must not block the request", gate.contains("throw ModelRequestFailure"))
+        assertTrue("but it should be visible in diagnostics", gate.contains("memory_incomplete"))
+    }
+
+    @Test fun longAnswersAreNotCutOffAt35Seconds() {
+        assertTrue("a real generation needs minutes",
+            Transport.READ_TIMEOUT_MS >= 300_000L)
+        // Probes are diagnostics and must still fail fast.
+        assertTrue("probes stay quick", Transport.PROBE_READ_TIMEOUT_MS <= 60_000L)
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertTrue("the chat call uses the long ceiling",
+            RepoSources.text("app/src/main/java/com/ruri/Transport.kt")
+                .contains("readTimeout = READ_TIMEOUT_MS"))
+    }
+
+    @Test fun theAutonomousPathSharesTheSameCeiling() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        // Duplicated literals drifted from the transport constants.
+        assertFalse(thinker.contains("readTimeout = 35000"))
+        assertTrue(thinker.contains("readTimeout = Transport.READ_TIMEOUT_MS"))
+    }
+
+    @Test fun theRetrySurvivesGoingToTheBackground() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        assertFalse("dropping the retry here stopped her while the screen was off",
+            pause.contains("removeCallbacks(autoRetry)"))
+    }
+
+    @Test fun backupsNoLongerRunOnTheMainThread() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        // A rolling backup reads the whole journal; on the main thread that stalls the interface.
+        assertTrue("the backup must leave the main thread", pause.contains("Thread {"))
+        assertTrue("and use the application context",
+            pause.contains("applicationContext"))
+    }
+
+    @Test fun theJournalTailIsReadOnceWhileUnchanged() {
+        val dir = root()
+        try {
+            FileManager.appendEvent(dir, JSONObject().put("type", "message")
+                .put("who", "commander").put("text", "первое"))
+            val first = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            val second = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            assertEquals("the same content must come back", first, second)
+
+            // A new event must invalidate it, or she would never see her own newest message.
+            FileManager.appendEvent(dir, JSONObject().put("type", "message")
+                .put("who", "ruri").put("text", "второе"))
+            val third = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            assertTrue("new events must appear: $third", third.any { it.contains("второе") })
+            assertEquals(first.size + 1, third.size)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun onlyAppendOnlyFilesAreCached() {
+        val manager = RepoSources.text("app/src/main/java/com/ruri/FileManager.kt")
+        // A rewritten file can keep its size, so only journals may be served from the cache.
+        assertTrue(manager.contains("val cacheable = path.endsWith(\".jsonl\")"))
+    }
+
+    @Test fun theModelIsActuallyAskedForAnAnswer() {
+        val dir = root()
+        try {
+            // Nothing about a missing network flag, a damaged memory layer or a stale VPN hint may
+            // stop the request: the only acceptable failure is the provider's own answer.
+            val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+            val beforeCall = engine.substringAfter("private fun respondInternal(")
+                .substringBefore("Transport.chat(")
+            assertFalse("no offline gate on the way to the call", beforeCall.contains("\"offline\""))
+        } finally { dir.deleteRecursively() }
     }
 }
 }
