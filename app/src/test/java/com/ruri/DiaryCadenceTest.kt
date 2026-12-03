@@ -80,17 +80,22 @@ class DiaryCadenceTest {
     }
 
     @Test
-    fun initiativeThoughtsBypassOnlyTheRoutineDiaryCadence() {
+    fun onlyRealPhoneNotificationsBypassRoutineDiaryCadence() {
         val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("only phone notifications may bypass fatigue pacing",
+            thinker.contains("originalReason.contains(\"phone_notification\")"))
+
         val initiativeOnlyThought = thinker.substringAfter("if (initiative && effective != \"write\") {")
             .substringBefore("if (effective == \"veto\")")
-        assertTrue("initiative thoughts must bypass the routine cadence",
+        assertTrue("initiative thoughts must use the notification-only bypass",
+            initiativeOnlyThought.contains("bypassCadence = notificationWake"))
+        assertFalse("ordinary initiatives must remain paced",
             initiativeOnlyThought.contains("bypassCadence = true"))
 
         val initiativeChat = thinker.substringAfter("if (publishesToChat(initiative, effective)) {")
             .substringBefore("} else {")
-        assertTrue("initiative messages published to chat must also reach L2",
-            initiativeChat.contains("bypassCadence = true"))
+        assertTrue("initiative diary entries must use the notification-only bypass",
+            initiativeChat.contains("bypassCadence = notificationWake"))
     }
 
     @Test
