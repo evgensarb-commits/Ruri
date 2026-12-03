@@ -17,10 +17,9 @@ import androidx.core.app.NotificationCompat
  */
 class RuriService : Service() {
     private val networkListener: () -> Unit = {
+        // Every connectivity transition already wakes the durable queue. Do not add a second
+        // wake that depends on Android's online/VPN flags; the actual request is the test.
         LifeScheduler.enqueueEvent(applicationContext, "net_change")
-        if (NetState.online && (OfflineQueue.hasPending(filesDir) || CommanderReplyQueue.hasPending(filesDir))) {
-            LifeScheduler.enqueueEvent(applicationContext, "commander_reply_network_available")
-        }
     }
 
     companion object {
