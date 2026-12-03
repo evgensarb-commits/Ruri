@@ -635,7 +635,7 @@ object ChatEngine {
         }
         // A scene runs longer than a chat: six messages is roughly two exchanges, which is not
         // enough to hold positions, tempo and what has already happened.
-        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 28 else 18
+        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 36 else 24
         val history = (if (targetPosition >= 0) newestFirstHistory.drop(targetPosition) else newestFirstHistory)
             .take(historyWindow).reversed()
         if (history.isEmpty() || history.last().optString("role") != "user") {
@@ -797,6 +797,11 @@ object ChatEngine {
         FileManager.updateL4State(root) { state ->
             state.put("last_seen_commander", maxOf(state.optLong("last_seen_commander", 0L), commanderTs))
         }
+        // Apply the deterministic affection/longing response as soon as the durable Commander
+        // message enters the reply path. LifeStateEngine may see the same event later; the
+        // message-id marker makes that second delivery idempotent.
+        runCatching { EmotionEngine.onCommanderReply(root, messageId) }
+            .onFailure { android.util.Log.w("Ruri", "Could not apply message emotion response", it) }
     }
 
     /** Reads the latest durable Commander message even before the life worker updates L4. */
