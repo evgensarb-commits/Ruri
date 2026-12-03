@@ -12,22 +12,41 @@ object RetryPolicy {
     /** Automatic retry cadence for transient failures. */
     const val AUTO_RETRY_DELAY_MS = 10_000L
 
-    /** After this many transient failures the app stops retrying and waits for the button. */
-    const val MAX_AUTO_ATTEMPTS = 60
+    /**
+     * After this many attempts the app stops and waits for the button.
+     *
+     * Large on purpose. She is supposed to keep knocking: a provider that is briefly down, a tunnel
+     * that has not come up yet or a balance that is topped up in an hour all resolve without the
+     * Commander touching anything. With the old cap of 60 at ten seconds the whole thing gave up
+     * after ten minutes and parked the message behind a button.
+     */
+    const val MAX_AUTO_ATTEMPTS = 2000
 
-    /** Failures where another attempt cannot succeed until a human changes something. */
+    /** The first attempts stay quick, then the cadence relaxes so it does not hammer forever. */
+    private const val QUICK_ATTEMPTS = 30
+    private const val SLOW_RETRY_DELAY_MS = 60_000L
+
+    /**
+     * Failures where another attempt cannot succeed until a human changes something.
+     *
+     * Only genuine configuration problems are here now. A missing network, a missing tunnel, a
+     * provider quota or a region block all can clear by themselves, and treating them as final was
+     * what parked the Commander's message forever behind a «ПОВТОРИТЬ» button.
+     */
     private val terminalKinds = setOf(
         "no_key",      // no API key in settings
-        "offline",     // Android reports no usable network
-        "no_vpn",      // MeroMero requires a VPN tunnel
         "auth",        // HTTP 401 — provider rejected the key
-        "no_credits",  // HTTP 402 — balance is empty
-        "quota",       // daily token limit exhausted
-        "forbidden",   // HTTP 403 without a quota hint
-        "region",      // HTTP 451/403 — blocked for this region
         "bad_request", // HTTP 4xx — request/config is wrong (incl. 404 unknown model)
         "config",      // local configuration problem
         "refusal"      // the model declined on its own
+    )
+
+    /** Provider states that clear on their own, but slowly. */
+    private val slowKinds = mapOf(
+        "no_credits" to 900_000L,  // balance topped up by a human
+        "quota" to 900_000L,       // daily token limit, resets at 00:00 UTC
+        "forbidden" to 300_000L,   // may be a temporary provider decision
+        "region" to 300_000L       // may be cleared by turning a VPN on
     )
 
     fun isTerminal(kind: String): Boolean = kind in terminalKinds
@@ -38,7 +57,9 @@ object RetryPolicy {
     fun autoDelayMs(kind: String, attempt: Int = 1): Long = when {
         isTerminal(kind) -> 0L
         attempt >= MAX_AUTO_ATTEMPTS -> 0L
-        else -> AUTO_RETRY_DELAY_MS
+        slowKinds.containsKey(kind) -> slowKinds.getValue(kind)
+        attempt <= QUICK_ATTEMPTS -> AUTO_RETRY_DELAY_MS
+        else -> SLOW_RETRY_DELAY_MS
     }
 
     /** Machine token shown in the log line. */
@@ -73,15 +94,15 @@ object RetryPolicy {
             "no_key" ->
                 "Не задан API-ключ провайдера. Открой «Настройки» → «Подключение» и вставь ключ для выбранной модели."
             "offline" ->
-                "Android сообщает, что интернета нет. Включи сеть — запрос уйдёт, как только связь появится."
+                "Связь пропала во время запроса. Повторю автоматически — запрос уйдёт, как только связь вернётся."
             "no_vpn" ->
-                "Gemma MeroMero доступна только через VPN. Включи VPN и нажми «ПОВТОРИТЬ»: без туннеля провайдер не ответит."
+                "Маршрут требует VPN-туннеля. Повторю автоматически: включи VPN, и запрос уйдёт сам."
             "auth" ->
                 "Провайдер отклонил ключ (HTTP 401). Ключ неверный или отозван — проверь его у провайдера и сохрани заново."
             "no_credits" ->
-                "На балансе Routeway нет кредитов (HTTP 402). Пополни баланс, иначе запросы не пройдут."
+                "На балансе провайдера нет кредитов (HTTP 402). Повторю автоматически — запрос пройдёт, как только баланс пополнят."
             "quota" ->
-                "Исчерпан дневной лимит токенов. Автоматических повторов не будет: лимит сбрасывается в 00:00 UTC — нажми «ПОВТОРИТЬ» после сброса."
+                "Исчерпан дневной лимит токенов. Повторю автоматически: лимит сбрасывается в 00:00 UTC."
             "forbidden" ->
                 "Провайдер запретил доступ (HTTP 403). Проверь регион, VPN и условия тарифа.$tail"
             "region" ->
@@ -89,17 +110,17 @@ object RetryPolicy {
             "bad_request" ->
                 "Провайдер отклонил запрос (HTTP ${httpStatus ?: 400}). Обычно это неверная модель или адрес в настройках.$tail"
             "rate_limit" ->
-                "Слишком много запросов подряд (HTTP 429). Повторю автоматически через 10 секунд."
+                "Слишком много запросов подряд (HTTP 429). Повторю автоматически."
             "server" ->
-                "Сбой на стороне провайдера (HTTP ${httpStatus ?: "5xx"}). Повторю автоматически через 10 секунд.$tail"
+                "Сбой на стороне провайдера (HTTP ${httpStatus ?: "5xx"}). Повторю автоматически.$tail"
             "timeout" ->
-                "Сервер не ответил за отведённое время. Повторю автоматически через 10 секунд.$tail"
+                "Сервер не ответил за отведённое время. Повторю автоматически.$tail"
             "network" ->
-                "Сетевая ошибка при соединении. Повторю автоматически через 10 секунд.$tail"
+                "Сетевая ошибка при соединении. Повторю автоматически.$tail"
             "empty_response" ->
-                "Провайдер вернул пустой ответ. Повторю автоматически через 10 секунд."
+                "Провайдер вернул пустой ответ. Повторю автоматически."
             "bad_response" ->
-                "Ответ провайдера не удалось разобрать. Повторю автоматически через 10 секунд.$tail"
+                "Ответ провайдера не удалось разобрать. Повторю автоматически.$tail"
             "config" ->
                 "Локальная настройка маршрута повреждена: ${detail.ifBlank { "неверный адрес провайдера" }}."
             "refusal" ->

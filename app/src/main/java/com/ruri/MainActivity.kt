@@ -194,11 +194,17 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         activityResumed = false
-        // Do not retry while the screen is off or the app is in the background.
-        mainHandler.removeCallbacks(autoRetry)
-        retryScheduled = false
-        try { BackupPolicy.maybeRolling(this, "pause") }
-        catch (e: Exception) { android.util.Log.w("Ruri", "Pause rolling backup failed", e) }
+        // The scheduled retry stays armed. Dropping it here meant she stopped trying the moment the
+        // screen went off, which is exactly when a long answer or a provider hiccup is most likely
+        // to be resolved by the next attempt.
+        // A rolling backup reads every file under core/ and memory/ — the whole journal included.
+        // Doing that on the main thread during onPause stalled the interface, so it runs in the
+        // background against the application context.
+        val app = applicationContext
+        Thread {
+            runCatching { BackupPolicy.maybeRolling(app, "pause") }
+                .onFailure { android.util.Log.w("Ruri", "Pause rolling backup failed", it) }
+        }.start()
         super.onPause()
     }
 

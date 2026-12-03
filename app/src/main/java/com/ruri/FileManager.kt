@@ -253,10 +253,29 @@ object FileManager {
      * Reads a bounded tail of a log without loading its full history into memory.
      * A partial first line is discarded when the byte limit cuts through an event.
      */
+    /** A remembered tail of an append-only file, valid while size and timestamp are unchanged. */
+    private class TailCache(val size: Long, val modified: Long, val lines: List<String>)
+
+    private val tailCache = java.util.concurrent.ConcurrentHashMap<String, TailCache>()
+
     fun readLastLines(root: File, path: String, maxLines: Int, maxBytes: Int = 2 * 1024 * 1024): List<String> {
         require(maxLines > 0 && maxBytes > 0)
         val target = safe(root, path) ?: return emptyList()
         if (!target.exists() || !target.isFile) return emptyList()
+        // One chat turn reads the journal tail eight or more times: the history window, her text,
+        // the Commander's text, recall, the newest message, tombstones. Each of those decoded and
+        // split the same unchanged file again. Journal files only grow, so a size and timestamp
+        // match means the answer is identical; rewritten files are never cached.
+        val cacheable = path.endsWith(".jsonl")
+        val cacheKey = target.absolutePath + "|" + maxLines + "|" + maxBytes
+        if (cacheable) {
+            val cached = tailCache[cacheKey]
+            if (cached != null && cached.size == target.length() &&
+                cached.modified == target.lastModified()
+            ) {
+                return cached.lines
+            }
+        }
         return try {
             java.io.RandomAccessFile(target, "r").use { input ->
                 val length = input.length()
@@ -270,11 +289,16 @@ object FileManager {
                     if (count < 0) break
                     output.write(buffer, 0, count)
                 }
-                output.toByteArray().toString(Charsets.UTF_8)
+                val lines = output.toByteArray().toString(Charsets.UTF_8)
                     .lineSequence()
                     .filter { it.isNotBlank() }
                     .toList()
                     .takeLast(maxLines)
+                if (cacheable) {
+                    if (tailCache.size > 24) tailCache.clear()
+                    tailCache[cacheKey] = TailCache(target.length(), target.lastModified(), lines)
+                }
+                lines
             }
         } catch (_: Exception) {
             emptyList()

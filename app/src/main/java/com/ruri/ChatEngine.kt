@@ -157,23 +157,20 @@ object ChatEngine {
                 "config"
             )
         }
-        if (!NetState.online) {
-            val detail = "Android сообщает об отсутствии сети"
-            recordDiagnostic(root, "offline", null, detail, JSONArray())
-            OfflineQueue.markPending(root)
-            throw ModelRequestFailure(RetryPolicy.explain("offline"), 0L, "offline")
-        }
+        // The Android network flag is a hint, not a verdict. It says the active network claims
+        // the INTERNET capability — under a VPN, or during a tunnel handover, that claim is
+        // routinely absent while the internet works fine. Refusing to send the request on that
+        // basis is what produced "нет сети" with a live connection, and it was terminal, so nothing
+        // ever retried. The request itself now decides: it either connects or it does not.
 
         // Resolve once, while the id is known, so every later reader in this turn agrees.
         turnCommanderText = commanderTextFor(root, commanderMessageId)
         val messages = buildMessages(root, commanderMessageId, batteryPercent)
         if (!hasFullMemoryContext(messages, root)) {
-            OfflineQueue.markPending(root)
-            throw ModelRequestFailure(
-                "Полная память не собрана: в контексте нет обязательных слоёв L0–L3. Запрос к модели не отправлен.",
-                0L,
-                "config"
-            )
+            // A damaged or empty memory layer is worth recording, but it must never be the reason
+            // the Commander gets no answer: she can still reply from what the prompt does carry.
+            recordDiagnostic(root, "memory_incomplete", null,
+                "в контексте нет обязательных слоёв L0-L3", JSONArray())
         }
         val safeMessages = providerMessagesWithFullMemory(messages) ?: messages
 
@@ -199,14 +196,10 @@ object ChatEngine {
             is Transport.Result.Failure -> {
                 var kind = result.kind
                 var detail = result.detail
-                // MeroMero is only reachable through a VPN. A network-level failure while the
-                // tunnel is down is really "no VPN", which is terminal and actionable.
-                if (Route.requiresVpn(root) && !NetState.vpn &&
-                    (kind == "network" || kind == "timeout" || kind == "server" || kind == "bad_response")
-                ) {
-                    kind = "no_vpn"
-                    detail = detail.ifBlank { "VPN-туннель не обнаружен" }
-                }
+                // A transient network failure stays transient even when the route needs a VPN.
+                // Reclassifying it as terminal "no VPN" from the Android flag turned a momentary
+                // hiccup into a message parked forever, and it also silently stopped the ten-second
+                // retry. The provider answer alone decides whether the route is reachable.
                 recordDiagnostic(root, kind, result.httpStatus, detail, result.stages)
                 runCatching { RouteMeta.recordAttempt(root, Route.providerId(root)) }
                 if (result.httpStatus != null) {
@@ -1211,29 +1204,33 @@ object ChatEngine {
         }
     }
 
-    internal fun leanFollowup(messages: JSONArray): JSONArray {
+    internal fun leanFollowup(messages: JSONArray, keepTurns: Int = 10): JSONArray {
         val out = JSONArray()
         if (messages.length() > 0) out.put(messages.optJSONObject(0))
-        var lastCommander: JSONObject? = null
+        val extraSystem = mutableListOf<JSONObject>()
+        val dialogue = mutableListOf<JSONObject>()
         val toolResults = mutableListOf<JSONObject>()
         for (i in 1 until messages.length()) {
             val m = messages.optJSONObject(i) ?: continue
-            val role = m.optString("role"); val content = m.optString("content")
+            val role = m.optString("role")
+            val content = m.optString("content")
             // The chat path emits "РЕЗУЛЬТАТ ИНСТРУМЕНТА" / "ИНСТРУМЕНТ НЕ СРАБОТАЛ", while
-            // ToolLoop's own marker is "[ИНСТРУМЕНТ". Matching only the bracket form let a tool
-            // result be treated as the question, so the request dropped the Commander's message
-            // and answered from the tool output alone.
+            // ToolLoop's own marker is "[ИНСТРУМЕНТ". All three are the same thing and one flag
+            // decides it, so a result can never be mistaken for a question.
             val isToolResult = content.startsWith("[ИНСТРУМЕНТ") ||
                 content.startsWith("РЕЗУЛЬТАТ ИНСТРУМЕНТА") ||
                 content.startsWith("ИНСТРУМЕНТ НЕ СРАБОТАЛ")
-            if (role == "user" && !isToolResult) lastCommander = m
-            // The same flag, not a second prefix test: the chat path emits "РЕЗУЛЬТАТ
-            // ИНСТРУМЕНТА" and only the bracket form was collected, so in chat the tool output
-            // was dropped from the follow-up and she answered without the material she had just
-            // asked for.
-            if (role == "user" && isToolResult) toolResults.add(m)
+            when {
+                isToolResult -> toolResults.add(m)
+                role == "system" -> extraSystem.add(m)
+                role == "user" || role == "assistant" -> dialogue.add(m)
+            }
         }
-        if (lastCommander != null) out.put(lastCommander)
+        // The recent exchange is the point of this function and used to be thrown away: only the
+        // very last Commander message survived, so after any tool call she answered it as if it had
+        // arrived alone — no topic, no previous question, no reply of her own to continue.
+        extraSystem.forEach { out.put(it) }
+        dialogue.takeLast(keepTurns.coerceAtLeast(2)).forEach { out.put(it) }
         toolResults.takeLast(6).forEach { out.put(it) }
         return out
     }

@@ -14,8 +14,20 @@ import java.net.URL
  * stops (DNS / CONNECT / WRITE / HTTP / READ / PARSE) and how long each stage took.
  */
 object Transport {
-    const val CONNECT_TIMEOUT_MS = 18_000
-    const val READ_TIMEOUT_MS = 35_000
+    const val CONNECT_TIMEOUT_MS = 25_000
+    /**
+     * How long a provider may take to produce an answer.
+     *
+     * 35 seconds cut off every long generation: a 4096-token reply from a free tier routinely needs
+     * minutes, so the reply was never delivered and the app retried from scratch forever. Ten
+     * minutes is long enough for any real answer. It is deliberately not infinite — a half-open
+     * socket with no ceiling would hang the single-threaded chat executor, and there is no cancel
+     * path to rescue it.
+     */
+    const val READ_TIMEOUT_MS = 600_000
+
+    /** Probes answer or fail fast: they are diagnostics, not generation. */
+    const val PROBE_READ_TIMEOUT_MS = 20_000
 
     sealed class Result {
         abstract val stages: JSONArray
@@ -245,7 +257,7 @@ object Transport {
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                readTimeout = PROBE_READ_TIMEOUT_MS
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("Authorization", "Bearer $apiKey")
@@ -322,7 +334,7 @@ object Transport {
             connection = (endpoint.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                readTimeout = PROBE_READ_TIMEOUT_MS
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")

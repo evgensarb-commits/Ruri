@@ -141,18 +141,36 @@ class RetryPolicyTest {
         }
     }
 
-    @Test fun terminalFailuresNeverAutoRetry() {
-        for (kind in listOf("no_vpn", "quota", "auth", "no_credits", "forbidden", "region",
-            "bad_request", "no_key", "offline", "config", "refusal")) {
+    @Test fun onlyRealConfigurationProblemsAreFinal() {
+        for (kind in listOf("no_key", "auth", "bad_request", "config", "refusal")) {
             assertTrue("$kind must be terminal", RetryPolicy.isTerminal(kind))
             assertEquals(0L, RetryPolicy.autoDelayMs(kind))
         }
     }
 
+    @Test fun providerStatesClearThemselvesSoSheKeepsKnocking() {
+        // These used to be final, which parked the Commander's message behind a button even though
+        // every one of them can resolve without anybody touching the phone.
+        for (kind in listOf("offline", "no_vpn", "quota", "no_credits", "forbidden", "region")) {
+            assertFalse("$kind must not be final", RetryPolicy.isTerminal(kind))
+            assertTrue("$kind must be retried", RetryPolicy.isRetryable(kind))
+            assertTrue("$kind needs a delay", RetryPolicy.autoDelayMs(kind) > 0L)
+        }
+    }
+
     @Test fun attemptCapConvertsTransientIntoManual() {
         assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 1))
-        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS - 1))
+        assertEquals(10_000L, RetryPolicy.autoDelayMs("server", 30))
+        // The cadence relaxes rather than surrendering: a provider outage can last a while and she
+        // must still be the one who tries again.
+        assertEquals(60_000L, RetryPolicy.autoDelayMs("server", 31))
+        assertEquals(60_000L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS - 1))
         assertEquals(0L, RetryPolicy.autoDelayMs("server", RetryPolicy.MAX_AUTO_ATTEMPTS))
+    }
+
+    @Test fun theAttemptCapIsGenerousEnoughToOutlastAnOutage() {
+        // Ten minutes of trying was the old behaviour; that is not "keeps knocking".
+        assertTrue(RetryPolicy.MAX_AUTO_ATTEMPTS >= 500)
     }
 
     @Test fun explanationsNameTheConcreteProblem() {
@@ -3879,7 +3897,9 @@ class JournalReadScopeTest {
         val fn = engine.substringAfter("internal fun leanFollowup(")
             .substringBefore("internal fun isActionJson(")
         // The question must survive, otherwise she answers whatever the tool happened to return.
-        assertTrue(fn.contains("if (lastCommander != null) out.put(lastCommander)"))
+        // The recent exchange must survive; keeping only the last message is the defect.
+        assertTrue("the dialogue must be collected",
+            fn.contains("dialogue.takeLast(keepTurns"))
         assertTrue(fn.contains("toolResults.takeLast(6)"))
     }
 }
@@ -4409,6 +4429,162 @@ class EmotionDeltaLeakTest {
             for (russian in listOf("желание", "нежность", "радость", "злость", "скука")) {
                 assertFalse("no Russian channel name may remain: $russian", section.contains(russian))
             }
+        } finally { dir.deleteRecursively() }
+    }
+}
+
+/**
+ * The follow-up request must still know what the conversation was about, the network flag must not
+ * decide that she cannot reach the model, and long answers must not be cut off at 35 seconds.
+ */
+class ReachabilityAndContextTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-reach").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun system(text: String = "system") = JSONObject().put("role", "system").put("content", text)
+    private fun user(text: String) = JSONObject().put("role", "user").put("content", text)
+    private fun assistant(text: String) = JSONObject().put("role", "assistant").put("content", text)
+
+    @Test fun theFollowUpKeepsTheRecentExchange() {
+        val messages = JSONArray()
+            .put(system("ТВОЯ АВТОБИОГРАФИЯ"))
+            .put(user("как дела"))
+            .put(assistant("нормально, а у тебя"))
+            .put(user("я прочитал ту книгу, о которой мы говорили"))
+            .put(user("РЕЗУЛЬТАТ ИНСТРУМЕНТА recall:\nнашёл кое-что"))
+
+        val lean = ChatEngine.leanFollowup(messages)
+        val joined = (0 until lean.length()).joinToString("|") { lean.getJSONObject(it).optString("content") }
+
+        assertTrue("her own previous reply must be there: $joined", joined.contains("нормально, а у тебя"))
+        assertTrue("and the earlier question: $joined", joined.contains("как дела"))
+        assertTrue("and the current one: $joined", joined.contains("книгу"))
+        assertTrue("and the tool result: $joined", joined.contains("РЕЗУЛЬТАТ ИНСТРУМЕНТА"))
+        assertTrue("with the system prompt first",
+            lean.getJSONObject(0).optString("content").contains("АВТОБИОГРАФИЯ"))
+    }
+
+    @Test fun theOrderStaysChronological() {
+        val messages = JSONArray()
+            .put(system())
+            .put(user("первый"))
+            .put(assistant("ответ"))
+            .put(user("второй"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val roles = (1 until lean.length()).map { lean.getJSONObject(it).optString("role") }
+        assertEquals(listOf("user", "assistant", "user"), roles)
+    }
+
+    @Test fun aToolResultIsNeverMistakenForTheQuestion() {
+        val messages = JSONArray()
+            .put(system())
+            .put(user("вопрос"))
+            .put(user("ИНСТРУМЕНТ НЕ СРАБОТАЛ read_raw"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val contents = (1 until lean.length()).map { lean.getJSONObject(it).optString("content") }
+        assertTrue("the question survives", contents.contains("вопрос"))
+        assertTrue("the failure notice survives", contents.any { it.startsWith("ИНСТРУМЕНТ НЕ СРАБОТАЛ") })
+    }
+
+    @Test fun theExtraSystemBlockIsKept() {
+        val messages = JSONArray()
+            .put(system("основной"))
+            .put(system("Ассоциативно найденные воспоминания"))
+            .put(user("вопрос"))
+        val lean = ChatEngine.leanFollowup(messages)
+        val contents = (0 until lean.length()).map { lean.getJSONObject(it).optString("content") }
+        // The associative recall block is memory, not dialogue: dropping it wasted the search.
+        assertTrue("recall must survive: $contents", contents.any { it.contains("Ассоциативно") })
+    }
+
+    @Test fun noNetworkFlagDecidesThatSheCannotReachTheModel() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertFalse("the flag must not gate the request",
+            engine.contains("if (!NetState.online)"))
+        assertFalse("and must not turn a transient failure into \"no VPN\"",
+            engine.contains("kind = \"no_vpn\""))
+    }
+
+    @Test fun aDamagedMemoryLayerDoesNotStopTheAnswer() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val gate = engine.substringAfter("val messages = buildMessages(root, commanderMessageId, batteryPercent)")
+            .substringBefore("providerMessagesWithFullMemory")
+        // It may be recorded, but it must not throw before the request is made.
+        assertFalse("memory must not block the request", gate.contains("throw ModelRequestFailure"))
+        assertTrue("but it should be visible in diagnostics", gate.contains("memory_incomplete"))
+    }
+
+    @Test fun longAnswersAreNotCutOffAt35Seconds() {
+        assertTrue("a real generation needs minutes",
+            Transport.READ_TIMEOUT_MS >= 300_000L)
+        // Probes are diagnostics and must still fail fast.
+        assertTrue("probes stay quick", Transport.PROBE_READ_TIMEOUT_MS <= 60_000L)
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertTrue("the chat call uses the long ceiling",
+            RepoSources.text("app/src/main/java/com/ruri/Transport.kt")
+                .contains("readTimeout = READ_TIMEOUT_MS"))
+    }
+
+    @Test fun theAutonomousPathSharesTheSameCeiling() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        // Duplicated literals drifted from the transport constants.
+        assertFalse(thinker.contains("readTimeout = 35000"))
+        assertTrue(thinker.contains("readTimeout = Transport.READ_TIMEOUT_MS"))
+    }
+
+    @Test fun theRetrySurvivesGoingToTheBackground() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        assertFalse("dropping the retry here stopped her while the screen was off",
+            pause.contains("removeCallbacks(autoRetry)"))
+    }
+
+    @Test fun backupsNoLongerRunOnTheMainThread() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        val pause = activity.substringAfter("override fun onPause()")
+            .substringBefore("override fun onDestroy()")
+        // A rolling backup reads the whole journal; on the main thread that stalls the interface.
+        assertTrue("the backup must leave the main thread", pause.contains("Thread {"))
+        assertTrue("and use the application context",
+            pause.contains("applicationContext"))
+    }
+
+    @Test fun theJournalTailIsReadOnceWhileUnchanged() {
+        val dir = root()
+        try {
+            FileManager.appendEvent(dir, JSONObject().put("type", "message")
+                .put("who", "commander").put("text", "первое"))
+            val first = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            val second = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            assertEquals("the same content must come back", first, second)
+
+            // A new event must invalidate it, or she would never see her own newest message.
+            FileManager.appendEvent(dir, JSONObject().put("type", "message")
+                .put("who", "ruri").put("text", "второе"))
+            val third = FileManager.readLastLines(dir, "memory/L0_raw.jsonl", maxLines = 100)
+            assertTrue("new events must appear: $third", third.any { it.contains("второе") })
+            assertEquals(first.size + 1, third.size)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun onlyAppendOnlyFilesAreCached() {
+        val manager = RepoSources.text("app/src/main/java/com/ruri/FileManager.kt")
+        // A rewritten file can keep its size, so only journals may be served from the cache.
+        assertTrue(manager.contains("val cacheable = path.endsWith(\".jsonl\")"))
+    }
+
+    @Test fun theModelIsActuallyAskedForAnAnswer() {
+        val dir = root()
+        try {
+            // Nothing about a missing network flag, a damaged memory layer or a stale VPN hint may
+            // stop the request: the only acceptable failure is the provider's own answer.
+            val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+            val beforeCall = engine.substringAfter("private fun respondInternal(")
+                .substringBefore("Transport.chat(")
+            assertFalse("no offline gate on the way to the call", beforeCall.contains("\"offline\""))
         } finally { dir.deleteRecursively() }
     }
 }
