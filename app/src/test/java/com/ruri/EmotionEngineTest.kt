@@ -134,6 +134,25 @@ class LustMigrationTest : EmotionEngineTestBase() {
         assertTrue(afterReply > afterMessage)
     }
 
+    @Test fun durableCommanderMessageImmediatelyRaisesAffectionExactlyOnce() {
+        val messageId = "commander-affection-integration-1"
+        FileManager.appendEvent(root, JSONObject()
+            .put("id", messageId)
+            .put("type", "message")
+            .put("who", "commander")
+            .put("text", "Привет, Рури")
+            .put("ts", System.currentTimeMillis()))
+
+        val before = EmotionEngine.readValues(root).getDouble("affection")
+        ChatEngine.updateLastSeenCommander(root, messageId)
+        val after = EmotionEngine.readValues(root).getDouble("affection")
+        // The life worker may deliver the same L0 event afterwards; it must not count twice.
+        EmotionEngine.onCommanderReply(root, messageId)
+
+        assertTrue("a real incoming message must move Affection above its baseline", after > before)
+        assertEquals(after, EmotionEngine.readValues(root).getDouble("affection"), 0.0)
+    }
+
     @Test fun onlyAdultTopicsRaiseLustAndFloorRemainsThirty() {
         val before = EmotionEngine.readValues(root).getDouble("lust")
         EmotionEngine.onCommanderMessage(root, "Доброе утро, солнышко", "not-adult-1")
@@ -162,6 +181,24 @@ class EmotionLineStripTest : EmotionEngineTestBase() {
         assertTrue(visible.contains("Продолжение ответа."))
         assertEquals(15.0, delta?.getDouble("lust") ?: 0.0, 0.0)
         assertEquals(4.0, delta?.getDouble("affection") ?: 0.0, 0.0)
+    }
+
+    @Test fun prettyPrintedEmotionJsonIsStrippedFromTheVisibleMessage() {
+        val raw = listOf(
+            "Привет!",
+            "```json",
+            "EMOTION_DELTA:",
+            "{",
+            "  \"affection\": 4,",
+            "  \"lust\": 10",
+            "}",
+            "```",
+            "Продолжение."
+        ).joinToString("\n")
+        val (visible, delta) = EmotionEngine.parseAndStrip(raw)
+        assertEquals("Привет!\\nПродолжение.", visible)
+        assertEquals(4.0, delta?.getDouble("affection") ?: 0.0, 0.0)
+        assertEquals(10.0, delta?.getDouble("lust") ?: 0.0, 0.0)
     }
 }
 
