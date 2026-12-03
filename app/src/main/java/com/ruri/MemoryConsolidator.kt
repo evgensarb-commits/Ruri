@@ -138,9 +138,9 @@ object MemoryConsolidator {
             "сегодня", "завтра", "утром", "утра", "вечером", "вечера",
             "один раз", "разбудить меня", "разбуди меня"
         ).any(value::contains) ||
-            Regex("(?iu)(?<![\\\\p{L}\\\\p{N}])в\\\\s*\\\\d{1,2}(?:[:.]\\\\d{2})?(?![\\\\p{L}\\\\p{N}])")
+            Regex("(?iu)(?<![\\p{L}\\p{N}])в\\s*\\d{1,2}(?:[:.]\\d{2})?(?![\\p{L}\\p{N}])")
                 .containsMatchIn(value) ||
-            Regex("[0-2]?[0-9]\\\\s*[:.]\\\\s*[0-5][0-9]").containsMatchIn(value)
+            Regex("[0-2]?[0-9]\\s*[:.]\\s*[0-5][0-9]").containsMatchIn(value)
     }
 
     private fun consolidateLocked(root: java.io.File, force: Boolean): Boolean {
