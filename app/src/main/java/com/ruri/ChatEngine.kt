@@ -170,14 +170,8 @@ object ChatEngine {
         // Resolve once, while the id is known, so every later reader in this turn agrees.
         turnCommanderText = commanderTextFor(root, commanderMessageId)
         val messages = buildMessages(root, commanderMessageId, batteryPercent)
-        if (!hasFullMemoryContext(messages, root)) {
-            OfflineQueue.markPending(root)
-            throw ModelRequestFailure(
-                "Полная память не собрана: в контексте нет обязательных слоёв L0–L3. Запрос к модели не отправлен.",
-                0L,
-                "config"
-            )
-        }
+        // Missing or damaged optional memory layers must never prevent the actual provider
+        // request. Send every context layer that is available; L0 keeps the Commander message.
         val safeMessages = providerMessagesWithFullMemory(messages) ?: messages
 
         // The newest Commander message decides the answer length. Read it here, in the
@@ -1235,11 +1229,9 @@ object ChatEngine {
         // to the id the caller already loaded into the model object.
         val modelId = root?.let { Route.model(it) }
             ?: model.optString("model").ifBlank { Route.MODEL_FREE }
-        val safeMessages = providerMessagesWithFullMemory(leanFollowup(messages))
-            ?: providerMessagesWithFullMemory(messages)
-            ?: throw ModelRequestFailure(
-                "Не удалось собрать полный контекст памяти для продолжения ответа", 0L, "config"
-            )
+        val compactContext = leanFollowup(messages)
+        // A missing memory file is not a reason to abandon a turn already in progress.
+        val safeMessages = providerMessagesWithFullMemory(compactContext) ?: compactContext
         return when (val result = Transport.chat(
             safeMessages, apiKey, maxTokens, modelId,
             root?.let { Route.baseUrl(it) } ?: Route.ROUTEWAY_BASE_URL
