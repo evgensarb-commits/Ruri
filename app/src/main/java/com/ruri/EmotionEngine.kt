@@ -70,6 +70,12 @@ object EmotionEngine {
         cc.remove("calm")
         if (!cc.has("lust") && cc.has("desire")) cc.put("lust", cc.opt("desire"))
         cc.remove("desire")
+        // Legacy configs may have carried the old desire channel with min=0. The new Lust
+        // contract is a hard floor, not merely a prompt suggestion.
+        val lustChannel = cc.optJSONObject("lust") ?: dc.optJSONObject("lust")!!
+        lustChannel.put("min", maxOf(30.0, lustChannel.optDouble("min", 30.0)))
+            .put("base", maxOf(30.0, lustChannel.optDouble("base", 30.0)))
+        cc.put("lust", lustChannel)
         for (k in dc.keys()) if (!cc.has(k)) cc.put(k, dc.get(k))
         val st = readState(root); val v = st.optJSONObject("values") ?: JSONObject()
         if (v.has("hurt")) { val h = v.optDouble("hurt", 0.0)
@@ -77,6 +83,9 @@ object EmotionEngine {
         v.remove("calm")
         if (!v.has("lust") && v.has("desire")) v.put("lust", v.optDouble("desire", 30.0))
         v.remove("desire")
+        val lustFloor = cc.optJSONObject("lust")?.optDouble("min", 30.0) ?: 30.0
+        val lustCeiling = cc.optJSONObject("lust")?.optDouble("max", 100.0) ?: 100.0
+        v.put("lust", v.optDouble("lust", 30.0).coerceIn(lustFloor, lustCeiling))
         for (k in cc.keys()) if (!v.has(k)) v.put(k, cc.optJSONObject(k).optDouble("base", 50.0))
         if (!cfg.optBoolean("fatigue_reset_v1", false)) {
             v.put("fatigue", 50.0)
