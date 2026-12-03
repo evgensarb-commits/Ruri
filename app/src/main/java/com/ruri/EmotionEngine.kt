@@ -251,7 +251,7 @@ object EmotionEngine {
         if (msgId.isNotBlank() && l4.optString("last_emotion_msg_id") == msgId) return
 
         val d = drift(root); val q = text.lowercase(); val delta = JSONObject()
-        val lex = config(root).optJsonObject("lexicon")?.optJSONArray("lust") ?: JSONArray()
+        val lex = config(root).optJSONObject("lexicon")?.optJSONArray("lust") ?: JSONArray()
         var lewd = false
         for (i in 0 until lex.length()) {
             if (q.contains(lex.optString(i).lowercase())) {
