@@ -566,6 +566,7 @@ object ChatEngine {
                 ChatStyle.replyBudget(root, commanderText)
             ) +
             ChatStyle.webReadHint(commanderText) +
+            ChatStyle.alarmHint(commanderText) +
             // Only documents here: images are advertised separately, and mixing them meant a
             // markdown file could be listed as a document while an image was not.
             ChatStyle.documentHint(commanderText, DocReader.listDocumentNames(root)) +
@@ -965,6 +966,8 @@ object ChatEngine {
             "read_url" -> setOf("action", "url")
             "read_document" -> setOf("action", "name", "page")
             "look_at_image" -> setOf("action", "name")
+            "set_alarm" -> setOf("action", "at", "label", "kind")
+            "cancel_alarm" -> setOf("action", "id")
             else -> return null
         }
         val keys = action.keys()
@@ -1008,6 +1011,18 @@ object ChatEngine {
             }
             "look_at_image" -> {
                 if (action.optString("name").isBlank() || action.optString("name").length > 160) return null
+            }
+            "set_alarm" -> {
+                // The moment is mandatory: without it there is nothing to arm. The wording itself
+                // ("07:30", "завтра 07:30", "через 15 минут", an ISO date) is resolved by Alarms.
+                val at = action.optString("at").trim()
+                if (at.isBlank() || at.length > 120) return null
+                if (action.has("label") && action.optString("label").length > Alarms.MAX_LABEL) return null
+                val kind = action.optString("kind").trim().lowercase()
+                if (kind.isNotBlank() && kind !in setOf(Alarms.KIND_ONCE, Alarms.KIND_DAILY)) return null
+            }
+            "cancel_alarm" -> {
+                if (action.optString("id").isBlank() || action.optString("id").length > 120) return null
             }
             "self_check" -> Unit
         }
@@ -1156,11 +1171,59 @@ object ChatEngine {
                         }
                     }
                 }
+                "set_alarm" -> setAlarm(
+                    root,
+                    params.optString("at"),
+                    params.optString("label"),
+                    params.optString("kind")
+                )
+                "cancel_alarm" -> cancelAlarm(root, params.optString("id"))
                 else -> false to "Неизвестное действие"
             }
         } catch (e: Exception) {
             false to SecretRedactor.redactText(e.message ?: "Ошибка инструмента")
         }
+    }
+
+    /**
+     * Puts a real alarm on the Commander's phone.
+     *
+     * The moment arrives as free wording, not as a number: "07:30" (today, or tomorrow when that
+     * time has already gone), "завтра 07:30", "2026-12-05T07:30", "через 15 минут" or an epoch
+     * value. [Alarms] resolves it, refuses impossible moments, and journals the request; the
+     * answer she repeats back always names the moment she actually set.
+     */
+    internal fun setAlarm(
+        root: File,
+        at: String,
+        label: String,
+        kind: String,
+        now: Long = System.currentTimeMillis()
+    ): Pair<Boolean, String> {
+        val requestedKind = if (kind.trim().lowercase() == Alarms.KIND_DAILY) Alarms.KIND_DAILY else Alarms.KIND_ONCE
+        val request = Alarms.parseAt(at, requestedKind, now)
+            ?: return false to "Не поняла время «$at». Скажи как «07:30», «завтра 07:30», «2026-12-05T07:30» или «через 15 минут»."
+        val result = Alarms.add(root, request, label, now)
+        val alarm = result.alarm
+        if (result.ok && alarm != null) {
+            // Scheduling happens through the process context remembered by AlarmScheduler. When it
+            // is missing the alarm is still stored and journaled as not yet armed; without the
+            // exact-alarm permission Android decides the fallback and L0 records "exact":false.
+            AlarmScheduler.scheduleAttached(root, alarm, now)
+        }
+        return result.ok to result.message
+    }
+
+    /** Calls off a stored alarm by its id, or by the label/time the Commander used. */
+    internal fun cancelAlarm(root: File, id: String, now: Long = System.currentTimeMillis()): Pair<Boolean, String> {
+        val resolved = Alarms.resolveId(root, id, now)
+            ?: return false to "Не нашла активный будильник «$id». Посмотри список: будильники и напоминания, которые сейчас стоят."
+        val alarm = Alarms.find(root, resolved)
+        if (!Alarms.cancel(root, resolved, now)) {
+            return false to "Будильник «${alarm?.label.orEmpty()}» уже не активен."
+        }
+        AlarmScheduler.cancelAttached(resolved)
+        return true to "Будильник «${alarm?.label.orEmpty()}» ($resolved) отменён."
     }
 
     /**

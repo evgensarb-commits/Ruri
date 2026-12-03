@@ -52,6 +52,9 @@ class MainActivity : AppCompatActivity() {
         // Single route, canonical provider section. Never touches memory files.
         Route.ensure(filesDir)
         Notifier.init(this)
+        // Remembers the process context so an alarm set in a chat turn can really be armed, and
+        // re-arms whatever is already stored when Android allows exact alarms.
+        AlarmScheduler.initialize(this)
         pendingMessageId = intent?.getStringExtra("message_id")
         NetState.register(this)
 

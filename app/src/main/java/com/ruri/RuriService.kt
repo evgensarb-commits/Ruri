@@ -32,6 +32,9 @@ class RuriService : Service() {
         super.onCreate()
         FileManager.init(filesDir)
         createChannel()
+        // The service may be restarted by Android without the Activity, so the alarm holder is
+        // refreshed here as well.
+        AlarmScheduler.initialize(this)
         DeviceEventMonitor.register(this)
         NetState.register(this)
         NetState.addListener(networkListener)

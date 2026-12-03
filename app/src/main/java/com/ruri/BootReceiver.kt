@@ -16,6 +16,13 @@ class BootReceiver : BroadcastReceiver() {
             Log.e("Ruri", "Could not restore scheduled life after boot", e)
         }
         try {
+            // Android forgets every pending alarm across a reboot; the stored ones are re-armed
+            // here. Moments that passed while the phone was off are journaled as skipped.
+            AlarmScheduler.rescheduleAll(context.applicationContext)
+        } catch (e: Exception) {
+            Log.e("Ruri", "Could not restore alarms after boot", e)
+        }
+        try {
             ContextCompat.startForegroundService(context, Intent(context, RuriService::class.java))
         } catch (e: Exception) {
             // WorkManager remains the durable fallback when Android blocks a boot-time FGS start.

@@ -92,6 +92,8 @@ class RuriLifeWorker(
         val root = appContext.filesDir
         return try {
             FileManager.init(root)
+            // Autonomous cognition can set an alarm too, and arming it needs a process context.
+            AlarmScheduler.attach(appContext)
             NetState.refresh(appContext)
             // Every wake is an opportunity for her to feel something, but the decision to
             // write is taken by the emotional gates inside Thinker — never by this timer.
