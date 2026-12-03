@@ -30,14 +30,16 @@ object RawLog {
         "phone_notification", "facts_extracted", "initiative_gate_evaluated",
         "initiative_ignored", "initiative_vetoed", "nsfw_refusal", "error",
         "eviction_evt", "diary_linked", "claim_challenged", "claim_rejected",
-        "thought_lost", "self_description_changed"
+        "thought_lost", "self_description_changed",
+        "alarm_set", "alarm_fired", "alarm_cancelled", "boot_alarm_skipped"
     )
 
     /**
      * What "the journal" means by default: things that happened to her and to the Commander.
      *
-     * Eleven of the eighteen readable types are bookkeeping — tool traffic, wakes, gate
-     * evaluations, emotion arithmetic. Defaulting to all of them meant a 30-entry page was
+     * Fifteen of the twenty-two readable types are bookkeeping — tool traffic, wakes, gate
+     * evaluations, emotion arithmetic, alarm bookkeeping. Defaulting to all of them meant a
+     * 30-entry page was
      * consumed by machinery, and she never saw a single line of the actual conversation.
      * Technical types stay available on explicit request, because sometimes she needs them.
      */

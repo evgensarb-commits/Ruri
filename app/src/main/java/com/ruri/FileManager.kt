@@ -181,6 +181,9 @@ object FileManager {
         put(root, "memory/fact_extraction_pending.json", """{ "schema_version": 1, "initialized": false, "transcript_messages": [], "commander_messages": [] }""")
         put(root, "memory/L2_diary.json", """{ "entries": [] }""")
         put(root, "memory/L3_summary.json", """{ "summary": "", "last_compressed": 0 }""")
+        // Alarms and daily reminders she set for the Commander. An empty store is created here so
+        // the file is listed and backed up from the first start; Alarms tolerates it missing.
+        put(root, "memory/alarms.json", """{ "alarms": [] }""")
         put(root, "memory/goals.json", """{ "schema_version": 2, "active": [], "completed": [], "active_tasks": [], "completed_tasks": [], "updated_at": 0 }""")
         put(root, "memory/self_model.json", """
             {
