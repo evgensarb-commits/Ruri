@@ -4920,7 +4920,7 @@ class SystemClockRegistrationTest {
         try {
             // The internal scheduler is unchanged: storing the alarm never depends on the clock app.
             val set = ChatEngine.setAlarm(dir, "07:30", "разбудить", "once")
-            assertTrue(set.second, set.second)
+            assertTrue("the alarm must be accepted: " + set.second, set.first)
             val alarms = JSONObject(FileManager.read(dir, "memory/alarms.json")).getJSONArray("alarms")
             assertEquals("the alarm must be stored", 1, alarms.length())
             val stored = Alarms.find(dir, alarms.getJSONObject(0).optString("id"))
