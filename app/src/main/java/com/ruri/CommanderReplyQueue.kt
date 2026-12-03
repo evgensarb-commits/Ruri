@@ -18,14 +18,15 @@ object CommanderReplyQueue {
     private const val MAX_BACKOFF_MS = 6L * 60L * 60L * 1000L
     private val transientKinds = setOf(
         "offline", "no_vpn", "network", "timeout", "server",
-        "rate_limit", "empty_response", "bad_response"
+        "rate_limit", "empty_response", "bad_response",
+        "no_credits", "quota", "forbidden", "region"
     )
     private val lock = Any()
 
     /**
-     * Older app versions parked offline/VPN/timeout failures for manual retry. They are
-     * transient now, so release those persisted queue entries after upgrading. Auth, quota,
-     * missing-key and invalid-request failures remain manual.
+     * Older app versions parked transient network and provider-availability failures for manual
+     * retry. Release those persisted entries after upgrading. Missing/invalid credentials and
+     * malformed requests still need a human correction.
      */
     private fun releaseTransientManualRetriesLocked(root: File, now: Long): Int {
         val state = readState(root)
@@ -169,8 +170,9 @@ object CommanderReplyQueue {
      * Records a failed attempt and schedules the next one.
      *
      * Transient failures are retried every ten seconds ([RetryPolicy.AUTO_RETRY_DELAY_MS]).
-     * Terminal failures (rejected key, exhausted quota, invalid request) set `manual_retry`.
-     * Transient network and VPN errors always retain automatic retry.
+     * Only failures that cannot improve without a settings change (missing/rejected key,
+     * malformed request, explicit model refusal) set `manual_retry`. Provider quota, balance,
+     * region and access denials remain queued with a slower retry cadence.
      */
     fun recordFailure(
         root: File,
