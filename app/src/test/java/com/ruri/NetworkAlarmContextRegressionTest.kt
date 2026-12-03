@@ -110,6 +110,15 @@ class LegacyTransientRetryMigrationTest {
     }
 }
 
+class RuriServiceNetworkWakeRegressionTest {
+    @Test fun networkChangesWakeTheQueueWithoutReadingVpnOrOnlineAsAGate() {
+        val service = RepoSources.text("app/src/main/java/com/ruri/RuriService.kt")
+        assertTrue(service.contains("LifeScheduler.enqueueEvent(applicationContext, \"net_change\")"))
+        assertFalse(service.contains("NetState.online &&"))
+        assertFalse(service.contains("commander_reply_network_available"))
+    }
+}
+
 class CapabilitiesEmotionProtocolMigrationTest {
     @Test fun staleSchemaCannotTellTheModelToNarrateMoodChangesInVisibleText() {
         val root = Files.createTempDirectory("ruri-capability-migration").toFile()
