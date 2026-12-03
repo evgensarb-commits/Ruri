@@ -48,6 +48,11 @@ class ReflectionNightAuditTest {
         }
     }
 
+    @Test fun nightlyAuditPromptCapsFactCandidatesToTheDurableWriteBudget() {
+        val promptSource = RepoSources.text("app/src/main/java/com/ruri/ReflectionRunner.kt")
+        assertTrue(promptSource.contains("не более 8 кандидатов"))
+    }
+
     @Test fun unsuccessfulNightAttemptCanRetryAfterTheBackoffWindow() {
         val now = at(4, 30)
         assertFalse(ReflectionRunner.isNightAuditDue(now, "", now - 5L * 60L * 1000L, true))
