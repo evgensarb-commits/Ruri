@@ -7,12 +7,12 @@ import java.io.File
 /**
  * Describes the actual phone-backed body, persistent memory and honest limits.
  *
- * The app is a single chat with one model: there are no external tools, so this text
- * deliberately advertises no action protocol at all.
+ * The app has one model and a bounded set of app-local tools (memory, supplied content and
+ * alarms). It has no arbitrary external-app integrations or unrestricted device control.
  */
 object Capabilities {
     private const val PATH = "core/capabilities.json"
-    private const val SCHEMA = 4
+    private const val SCHEMA = 5
 
     private fun defaults() = JSONObject()
         .put("schema_version", SCHEMA)
@@ -29,7 +29,7 @@ object Capabilities {
             .put("Ассоциативный recall: по текущему событию я сама поднимаю связанные записи L0–L3.")
             .put("Я помню между сессиями. Это не контекст одного диалога, это моя память."))
         .put("actions", JSONArray()
-            .put("Внутренняя жизнь: инициатива, дневник и смена настроения — обычным текстом ответа, не JSON.")
+            .put("Внутренняя жизнь: инициатива и дневник — внутренние процессы; численные изменения эмоций передаются только служебным EMOTION_DELTA блоком, который не показывается Командиру.")
             .put("Локальная автономия: инициатива, дневник и поддержание текущего состояния.")
             .put("Ставить системный будильник по явной просьбе Командира через Android AlarmManager; сообщать, точный сигнал или приблизительный.")
             .put("Читать страницу по ссылке: Командир даёт адрес, я открываю и пересказываю текст."))
