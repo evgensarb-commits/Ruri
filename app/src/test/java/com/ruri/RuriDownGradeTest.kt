@@ -4829,4 +4829,104 @@ class GyaruVoiceTest {
         assertTrue(section.contains("(￣ω￣)"))
     }
 }
+
+/**
+ * Her alarm must exist in the phone's own clock app, not only as a notification from Ruri.
+ *
+ * The registration itself needs Android, so what is checked here is the wiring and the contracts
+ * that can be read from the source: where it is called from, when the visible path is permitted,
+ * and that package visibility is declared.
+ */
+class SystemClockRegistrationTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-clock").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    @Test fun theToolRegistersTheAlarmInTheSystemClock() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val body = engine.substringAfter("internal fun setAlarm(")
+            .substringBefore("internal fun cancelAlarm(")
+        assertTrue("the system clock must be written to",
+            body.contains("AlarmScheduler.registerInSystemClock("))
+        assertTrue("after the alarm was stored", body.contains("Alarms.add(root, request, label, now)"))
+        assertTrue("and the outcome must reach her words",
+            body.contains("В системных «Часах» запись создана"))
+    }
+
+    @Test fun theVisibleWindowIsOnlyAllowedOnARequest() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val body = engine.substringAfter("internal fun setAlarm(")
+            .substringBefore("internal fun cancelAlarm(")
+        // Opening another app's window from autonomous thinking would put a clock app in his face.
+        assertTrue("a request in this turn may open it", body.contains("visibleAllowed = true"))
+    }
+
+    @Test fun theRegistrationIsJournaled() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        assertTrue("the outcome must be recorded", clock.contains("alarm_system_clock"))
+        // Silence about a failed registration is what makes people think the alarm is set.
+        assertTrue("and carry the reason", clock.contains("put(\"detail\""))
+    }
+
+    @Test fun theSilentAttemptComesFirst() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        val body = clock.substringAfter("fun register(").substringBefore("private fun attempt(")
+        val silentAt = body.indexOf("skipUi = true")
+        val visibleAt = body.indexOf("skipUi = false")
+        // Silent first, then the window: the reverse order would flash the clock app every time.
+        assertTrue("the silent attempt must be first", silentAt in 0 until visibleAt)
+        assertTrue("and skip_ui is what makes it silent", clock.contains("EXTRA_SKIP_UI"))
+    }
+
+    @Test fun daysAreSetOnlyForADailyAlarm() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        assertTrue("daily needs a day list", clock.contains("Alarms.KIND_DAILY") ||
+            clock.contains("if (daily)"))
+        assertTrue("and it must use the standard extra", clock.contains("AlarmClock.EXTRA_DAYS"))
+    }
+
+    @Test fun packageVisibilityIsDeclared() {
+        val manifest = RepoSources.text("app/src/main/AndroidManifest.xml")
+        // Without this, resolveActivity returns null on Android 11+ even where the clock exists.
+        assertTrue("a queries block is required", manifest.contains("<queries>"))
+        assertTrue("covering the alarm intent",
+            manifest.contains("android.intent.action.SET_ALARM"))
+        assertTrue("and the common clock packages",
+            manifest.contains("com.google.android.deskclock"))
+    }
+
+    @Test fun aMissingClockAppIsReportedNotFaked() {
+        val clock = RepoSources.text("app/src/main/java/com/ruri/SystemClock.kt")
+        assertTrue("it must notice there is no clock app",
+            clock.contains("на телефоне нет приложения Часы"))
+        // The internal notification still fires, so the promise is kept either way.
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertTrue("and the internal alarm is promised as the fallback",
+            engine.contains("Уведомление Рури всё равно сработает"))
+    }
+
+    @Test fun cancellationDoesNotLieAboutTheClockCopy() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        val body = engine.substringAfter("internal fun cancelAlarm(")
+            .substringBefore("internal fun requestToolFollowup(")
+        // Nothing can delete another app's alarm, so she must say so instead of implying it vanished.
+        assertTrue("the limit must be stated",
+            body.contains("запрещено удалять чужие будильники"))
+    }
+
+    @Test fun anAlarmStillWorksWithoutTheSystemClock() {
+        val dir = root()
+        try {
+            // The internal scheduler is unchanged: storing the alarm never depends on the clock app.
+            val set = ChatEngine.setAlarm(dir, "07:30", "разбудить", "once")
+            assertTrue("the alarm must be accepted: " + set.second, set.first)
+            val alarms = JSONObject(FileManager.read(dir, "memory/alarms.json")).getJSONArray("alarms")
+            assertEquals("the alarm must be stored", 1, alarms.length())
+            val stored = Alarms.find(dir, alarms.getJSONObject(0).optString("id"))
+            assertNotNull("and readable back", stored)
+            assertEquals("with its label", "разбудить", stored!!.label)
+        } finally { dir.deleteRecursively() }
+    }
+}
 }
