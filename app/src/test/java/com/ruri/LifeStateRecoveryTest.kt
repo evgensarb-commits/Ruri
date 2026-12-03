@@ -82,11 +82,15 @@ class LifeStateRecoveryTest {
         val saved = JSONObject(FileManager.read(root, "memory/self_model.json"))
         assertEquals("Рури", saved.optString("identity"))
         assertEquals("chat", saved.getJSONArray("known_capabilities").getString(0))
-        assertEquals("Восстановление памяти", saved.optString("current_focus"))
+        // current_focus and the task lists are deliberately NOT mirrored into the self-model: they
+        // are the Commander's requests, and the self-model is an input to her autobiography, so
+        // mirroring them put his to-do list in the story of her life.
+        assertFalse("his focus must not enter her self-model", saved.has("current_focus"))
         assertEquals(987654L, saved.optLong("updated_at"))
         assertEquals("собранная", saved.getJSONObject("current_state").optString("mood"))
         assertEquals(128L, saved.getJSONObject("current_state").optLong("last_processed_event_offset"))
-        assertEquals(1, saved.getJSONObject("current_state").getJSONArray("active_goals").length())
+        assertFalse("nor his goals", saved.getJSONObject("current_state").has("active_goals"))
+        assertFalse("nor his tasks", saved.getJSONObject("current_state").has("active_tasks"))
     }
 
     @Test

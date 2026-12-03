@@ -517,9 +517,21 @@ class MainActivity : AppCompatActivity() {
             val facts = runCatching {
                 JSONObject(FileManager.read(filesDir, "memory/L1_facts.json")).optJSONArray("facts")
             }.getOrNull() ?: JSONArray()
+            // This tab is called "my conclusions", so it shows what she concluded about herself and
+            // whatever is still unverified — not a second copy of every extracted fact about the
+            // Commander. Dumping both stores here is why it read as a pile of 0.00-confidence
+            // entries that nobody could use.
+            val ownOrigins = setOf("reflection", "self_reported", "night_audit")
             for (i in 0 until facts.length()) {
                 val fact = facts.optJSONObject(i) ?: continue
-                out.put(JSONObject(fact.toString()).put("store", "L1"))
+                val origin = fact.optString("origin")
+                val status = fact.optString("status", "asserted")
+                val hers = origin in ownOrigins
+                if (!hers && status == "asserted") continue
+                out.put(JSONObject(fact.toString())
+                    .put("store", "L1")
+                    .put("origin", origin)
+                    .put("kind", if (hers) "conclusion" else "unverified"))
             }
             val diary = runCatching {
                 JSONObject(FileManager.read(filesDir, "memory/L2_diary.json")).optJSONArray("entries")

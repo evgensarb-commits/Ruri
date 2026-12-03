@@ -1248,6 +1248,25 @@ function statusLabel(status){
   return 'ФАКТ';
 }
 
+/* A diary thought is her own experience, not a claim about the world, so it has no confidence and
+   never will. Printing "уверенность 0.00" for every one of them made the whole tab look broken. */
+function confidenceLine(item, conf, confirmations){
+  if(item.store === 'L2' || !item.confidence){
+    return 'дневниковая запись' + (confirmations ? ' · подтверждений ' + confirmations : '');
+  }
+  var line = 'уверенность ' + conf.toFixed(2) + ' · подтверждений ' + confirmations;
+  if(item.origin) line += ' · ' + originLabel(item.origin);
+  return line;
+}
+
+function originLabel(origin){
+  var map = {
+    reflection: 'её вывод', self_reported: 'сказала сама', night_audit: 'ночной разбор',
+    automatic_extraction: 'найдено в переписке', commander: 'от Командира'
+  };
+  return map[String(origin)] || String(origin);
+}
+
 function renderInsights(view){
   var items = parseJson(call('listInsights', [], '[]'), []);
   if(!isArray(items) || !items.length){
@@ -1284,7 +1303,7 @@ function renderInsights(view){
       + '<span class="insight-meta">' + esc(dateOf(item.ts || item.created_at)) + ' · ' + esc(item.store || '') + '</span></div>'
       + '<div class="entry-text">' + esc(text) + '</div>'
       + '<div class="insight-src">' + src + '</div>'
-      + '<div class="insight-meta">уверенность ' + conf.toFixed(2) + ' · подтверждений ' + confirmations + '</div>'
+      + '<div class="insight-meta">' + esc(confidenceLine(item, conf, confirmations)) + '</div>'
       + '<div class="row-actions">' + buttons + '</div>'
       + '<div class="insight-detail" hidden></div>'
       + '</div>';

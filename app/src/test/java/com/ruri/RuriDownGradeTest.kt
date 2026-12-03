@@ -4598,4 +4598,147 @@ class ReachabilityAndContextTest {
         } finally { dir.deleteRecursively() }
     }
 }
+
+/**
+ * Her autobiography must be about her, her diary must not be addressed to the Commander, and the
+ * conclusions tab must show conclusions.
+ */
+class MemoryDirectionTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-direction").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun atHour(hour: Int): Long {
+        val calendar = java.util.Calendar.getInstance()
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, hour)
+        calendar.set(java.util.Calendar.MINUTE, 15)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        return calendar.timeInMillis
+    }
+
+    @Test fun hisScheduleIsNotHerBiography() {
+        val consolidator = RepoSources.text("app/src/main/java/com/ruri/MemoryConsolidator.kt")
+        // Explicit category first, and the wording older facts were filed under as a fallback.
+        assertTrue(consolidator.contains("COMMANDER_TASK_CATEGORY"))
+        assertTrue(consolidator.contains("if (isCommanderSchedule(fact)) continue"))
+        assertTrue("the ban must be stated to the model too",
+            consolidator.contains("ЗАПРЕЩЕНО включать расписание, поручения и задачи Командира"))
+        assertTrue("and it must name the examples that leaked",
+            consolidator.contains("дела в 16:00"))
+    }
+
+    @Test fun theAutobiographyIsWrittenInTheFirstPersonAboutHer() {
+        val consolidator = RepoSources.text("app/src/main/java/com/ruri/MemoryConsolidator.kt")
+        assertTrue("it must be her story",
+            consolidator.contains("Это рассказ О НЕЙ САМОЙ"))
+        assertTrue("and explicitly allow her feelings about him",
+            consolidator.contains("Переживания, связанные с Командиром"))
+        assertTrue("written as \"I\"", consolidator.contains("Пиши от первого лица"))
+        assertTrue("with sections about her, not his projects",
+            consolidator.contains("how_i_change") && !consolidator.contains("ongoing_projects"))
+    }
+
+    @Test fun herOwnThoughtsReachTheAutobiography() {
+        val consolidator = RepoSources.text("app/src/main/java/com/ruri/MemoryConsolidator.kt")
+        // The old prompt banned the diary outright, so her inner life could not appear at all.
+        assertTrue("the diary must be an input",
+            consolidator.contains("Её собственные записи в дневнике"))
+        assertTrue("collected from the entries", consolidator.contains("val ownThoughts = JSONArray()"))
+        assertTrue("and passed to the prompt",
+            consolidator.contains("buildPrompt(healedPrevious, safeFacts, ownThoughts, selfModel, character)"))
+    }
+
+    @Test fun hisTasksCannotReachHerSelfModel() {
+        val engine = RepoSources.text("app/src/main/java/com/ruri/LifeStateEngine.kt")
+        // Only the block that builds the self-model: the goals file legitimately carries the task
+        // list, and reading to the end of the file would flag that instead.
+        val share = engine.substringAfter("val currentState")
+            .substringBefore("selfModel.put(\"current_state\"")
+        assertFalse("active_tasks must not be copied into the self-model",
+            share.contains(".put(\"active_tasks\""))
+        assertFalse("nor active_goals", share.contains(".put(\"active_goals\""))
+    }
+
+    @Test fun theDiaryForbidsAnAddressToHim() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("the mode must say what it is about",
+            thinker.contains("Это ТВОЙ личный дневник"))
+        assertTrue("and name the forbidden words",
+            thinker.contains("Не обращайся к Командиру"))
+        assertTrue("the rewrite path must forbid it as well",
+            thinker.contains("Обращаться к Командиру нельзя"))
+    }
+
+    @Test fun anAddressAnywhereIsCaught() {
+        // The detector used to anchor at the start of the line, so a thought that ENDS with an
+        // address to him passed and was stored as a diary entry.
+        assertTrue("a closing address must be rejected",
+            ChatStyle.looksLikeRoleplayPost("Сегодня было тихо. Ты придёшь?"))
+        assertTrue("an address in the middle too",
+            ChatStyle.looksLikeRoleplayPost("Мне хорошо, когда ты рядом, командир."))
+        assertTrue("a plain thought about herself is fine",
+            !ChatStyle.looksLikeRoleplayPost("Я устала и хочу тишины. Мне было спокойно одной."))
+    }
+
+    @Test fun theRecallAdvertisementExplainsItself() {
+        val section = ChatStyle.memorySelfServiceSection()
+        for (part in listOf("ЗАЧЕМ:", "КОГДА:", "ЧТО ПРИДЁТ:", "ЦЕНА:")) {
+            assertTrue("the advertisement needs $part", section.contains(part))
+        }
+        assertTrue("it must say her history is not all in context",
+            section.contains("Всё остальное — только через этот поиск"))
+        assertTrue("and that phone notifications are not her memories",
+            section.contains("это НЕ твои воспоминания"))
+    }
+
+    @Test fun theConclusionsTabShowsConclusions() {
+        val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
+        // Facts about the Commander are not her conclusions and do not belong in that tab.
+        assertTrue(activity.contains("val ownOrigins = setOf(\"reflection\", \"self_reported\", \"night_audit\")"))
+        assertTrue(activity.contains("if (!hers && status == \"asserted\") continue"))
+        val html = RepoSources.text("app/src/main/assets/index.html")
+        assertTrue("a diary thought must not claim a confidence it cannot have",
+            html.contains("function confidenceLine("))
+        assertTrue(html.contains("дневниковая запись"))
+    }
+
+    @Test fun theNightAuditHappensAtFourAndOnlyOnceADay() {
+        val dir = root()
+        try {
+            val four = atHour(NightAudit.AUDIT_HOUR)
+            assertTrue("four in the morning is the audit hour", NightAudit.isDue(dir, four))
+            assertFalse("not at noon", NightAudit.isDue(dir, atHour(12)))
+
+            FileManager.write(dir, "memory/night_audit.json",
+                JSONObject().put("last_audit_day", NightAudit.dayKey(four)).toString())
+            assertFalse("and not twice in one night", NightAudit.isDue(dir, four))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theNightAuditLooksAtHerNotAtHisSchedule() {
+        val dir = root()
+        try {
+            Diary.append(dir, "Мне было спокойно сегодня, я много думала о себе.", "test", null, "thought")
+            val prompt = NightAudit.buildPrompt(dir, System.currentTimeMillis())
+            assertTrue("it must read her diary", prompt.contains("Мне было спокойно сегодня"))
+            assertTrue("and forbid his schedule",
+                prompt.contains("Это его дела, а не твоя жизнь"))
+            assertTrue("and forbid addressing him in the conclusion",
+                prompt.contains("Вывод — про тебя"))
+            assertTrue("and ask for a self-directed conclusion",
+                prompt.contains("вывод о себе"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theNightAuditIsWiredIntoTheLifeCycle() {
+        val scheduler = RepoSources.text("app/src/main/java/com/ruri/LifeScheduler.kt")
+        assertTrue("the worker must run it", scheduler.contains("NightAudit.runIfDue(appContext)"))
+        // It must not fight the Commander's own traffic for the same window.
+        val block = scheduler.substringAfter("ReflectionRunner.runIfDue(appContext)")
+            .substringBefore("NightAudit")
+        assertTrue("and only when nothing of his is waiting",
+            scheduler.contains("!CommanderReplyQueue.hasPending(root)"))
+    }
+}
 }
