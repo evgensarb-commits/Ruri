@@ -1275,7 +1275,7 @@ object ChatEngine {
         // Preserve recall results, corrections and tool protocol instructions.
         extraSystem.takeLast(6).forEach { out.put(it) }
         // Keep several complete exchanges without allowing tool loops to grow without bound.
-        dialogue.takeLast(24).forEach { out.put(it) }
+        dialogue.takeLast(36).forEach { out.put(it) }
         return out
     }
 
