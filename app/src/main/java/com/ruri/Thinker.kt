@@ -350,7 +350,7 @@ object Thinker {
 
         if (initiative && effective != "write") {
             if (!privateDiaryThought.isNullOrBlank()) {
-                Diary.append(root, privateDiaryThought, reason, emotion, "thought", bypassCadence = true)
+                Diary.append(root, privateDiaryThought, reason, emotion, "thought", bypassCadence = notificationWake)
             } else {
                 appendEvent(root, "diary_thought_rejected", JSONObject()
                     .put("reason", "initiative_private_rewrite_failed"))
@@ -372,7 +372,7 @@ object Thinker {
                     if (!privateText.isNullOrBlank() && !Diary.isDuplicate(root, privateText, "thought")) {
                         Diary.append(
                             root, privateText, reason, emotion, "thought",
-                            listOf(duplicateMessageId), bypassCadence = true
+                            listOf(duplicateMessageId), bypassCadence = notificationWake
                         )
                     }
                 }
@@ -398,7 +398,7 @@ object Thinker {
             runCatching {
                 val privateText = privateDiaryThought
                 if (!privateText.isNullOrBlank() && !Diary.isDuplicate(root, privateText, "thought")) {
-                    Diary.append(root, privateText, reason, emotion, "thought", listOf(messageId), bypassCadence = true)
+                    Diary.append(root, privateText, reason, emotion, "thought", listOf(messageId), bypassCadence = notificationWake)
                 } else if (privateText.isNullOrBlank()) {
                     appendEvent(root, "diary_thought_rejected", JSONObject()
                         .put("reason", "initiative_private_rewrite_failed")
