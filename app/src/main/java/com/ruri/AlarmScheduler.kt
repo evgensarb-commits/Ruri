@@ -2,6 +2,7 @@ package com.ruri
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
@@ -38,13 +39,24 @@ object AlarmScheduler {
         Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
             context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
+    /** App-level and alarm-channel notification switches must both permit delivery. */
+    fun notificationsEnabled(context: Context): Boolean {
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = context.getSystemService(NotificationManager::class.java)
+                .getNotificationChannel(CHANNEL_ID)
+            if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
+    }
+
     fun schedule(root: File, triggerAt: Long, label: String): ScheduleResult {
         val context = appContext
             ?: return ScheduleResult(false, message = "Служба будильников ещё не инициализирована")
         if (triggerAt <= System.currentTimeMillis() + 5_000L) {
             return ScheduleResult(false, message = "Время будильника должно быть в будущем")
         }
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+        if (!notificationsEnabled(context)) {
             return ScheduleResult(
                 false,
                 message = "Android заблокировал уведомления Рури. Разреши уведомления приложения в настройках Android, затем попроси поставить будильник ещё раз."
