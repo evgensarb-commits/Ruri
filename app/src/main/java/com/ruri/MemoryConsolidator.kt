@@ -10,10 +10,10 @@ import java.net.URL
 /**
  * Builds L3, her autobiography, out of what she actually knows to be true.
  *
- * L3 is a **rewritten synthesis** of verified facts (L1), her self-model and her character —
- * never a log of diary thoughts. Diary entries (L2) stay inside L2: they are momentary moods
- * and would otherwise turn the autobiography into a pile of stale laments that nothing
- * removes. Previous versions are kept for safety.
+ * L3 is a **rewritten synthesis** of Ruri's verified facts (L1), self-model, character and a
+ * compact digest of her private first-person experiences from L2. L2 remains the full diary;
+ * L3 synthesizes those experiences instead of copying individual entries verbatim. Previous
+ * versions are kept for safety.
  */
 object MemoryConsolidator {
     private const val DIARY_PATH = "memory/L2_diary.json"
@@ -25,7 +25,10 @@ object MemoryConsolidator {
     private val processLock = Any()
 
     internal fun thoughtEntries(entries: List<JSONObject>): List<JSONObject> =
-        entries.filter { it.optString("kind", "thought") == "thought" }
+        entries.filter { entry ->
+            entry.optString("kind", "thought") == "thought" &&
+                !isEphemeralReminderFact(entry.optString("text"))
+        }
 
     internal data class SequenceBatch(
         val entries: List<JSONObject>,
@@ -93,7 +96,7 @@ object MemoryConsolidator {
 
     /**
      * Commander pressed «Пересобрать автобиографию»: rebuild immediately, ignoring the daily
-     * cooldown. Facts only — the diary is never input, so this can only produce a clean L3.
+     * cooldown. Use verified facts plus a compact private-diary digest; never copy the diary verbatim.
      */
     fun rebuildNow(context: Context): Boolean = rebuildNowRoot(context.filesDir)
 
@@ -103,9 +106,7 @@ object MemoryConsolidator {
     }
 
     /**
-     * L3 is now driven by facts, not by the diary.
-     *
-     * A rebuild is due when the set of known facts changed since the last run, or when no
+     * L3 rebuilds when verified facts or private diary experience has changed, or when no
      * autobiography exists yet. The daily cooldown keeps it from spending tokens on every wake.
      */
     internal fun shouldRebuildFromFacts(
@@ -453,9 +454,9 @@ object MemoryConsolidator {
     }
 
     /**
-     * Offline autobiography: facts and self-knowledge only.
+     * Offline autobiography: self-knowledge plus a short digest of private first-person experiences.
      *
-     * Includes only a short digest of private first-person experiences, not verbatim diary entries;
+     * Diary entries are compressed, not copied verbatim;
      * one-off reminder facts are filtered before they reach the autobiography.
      */
     internal fun localFactSummary(
