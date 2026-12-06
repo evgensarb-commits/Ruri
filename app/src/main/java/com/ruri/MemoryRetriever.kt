@@ -18,7 +18,13 @@ object MemoryRetriever {
         "очень", "просто", "только", "можно", "нужно", "хочу", "хотел", "сейчас"
     )
 
-    private data class Memory(
+    /**
+ * One retrieved memory.
+ *
+ * Not private any more: the chat path hands a list of candidates to be judged, so the type crosses
+ * the object boundary. Its fields are already the only public surface anyone needs.
+ */
+    internal data class Memory(
         val kind: String,
         val text: String,
         val timestamp: Long,
