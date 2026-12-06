@@ -636,9 +636,10 @@ object ChatEngine {
         if (!commanderMessageId.isNullOrBlank() && targetPosition < 0) {
             throw IllegalStateException("Сообщение Командира не найдено в L0; оно осталось в очереди")
         }
-        // A scene runs longer than a chat: six messages is roughly two exchanges, which is not
-        // enough to hold positions, tempo and what has already happened.
-        val historyWindow = if (ChatStyle.roleplayEnabled(root)) 14 else 6
+        // Fifteen messages in both modes, as the Commander asked. A scene needs it for body
+        // positions and tempo; an ordinary conversation needs it because six messages is three
+        // exchanges, and he noticed her losing the thread.
+        val historyWindow = 15
         val history = (if (targetPosition >= 0) newestFirstHistory.drop(targetPosition) else newestFirstHistory)
             .take(historyWindow).reversed()
         if (history.isEmpty() || history.last().optString("role") != "user") {
@@ -648,14 +649,13 @@ object ChatEngine {
             history.last().optString("_ruri_event_id"))
         // Associative recall is local and free: it runs on the device and only adds context.
         // Capabilities promises it, so the chat prompt must actually carry it.
-        val recalled = runCatching {
-            MemoryRetriever.recall(root, history.last().optString("content"), limit = 3)
-        }.getOrDefault("")
-        if (recalled.isNotBlank()) {
+        val candidates = runCatching {
+            MemoryRetriever.candidates(root, history.last().optString("content"), limit = 20)
+        }.getOrDefault(emptyList())
+        if (candidates.isNotEmpty()) {
+            val listed = candidates.joinToString("\n") { MemoryRetriever.describeCandidate(it) }
             messages.put(JSONObject().put("role", "system").put("content",
-                "Ассоциативно найденные воспоминания. Используй их, если они относятся к вопросу. " +
-                    "Не выдавай предположения за точные воспоминания; при необходимости обозначай неопределённость.\n" +
-                    recalled))
+                ChatStyle.recallAnalysisSection(candidates.size) + listed))
         }
         val assistantHistoryCount = history.count { it.optString("role") == "assistant" }
         // In a scene the leading starred block IS the pose. Stripping it from older replies — which
@@ -1299,7 +1299,7 @@ object ChatEngine {
         }
     }
 
-    internal fun leanFollowup(messages: JSONArray, keepTurns: Int = 10): JSONArray {
+    internal fun leanFollowup(messages: JSONArray, keepTurns: Int = 15): JSONArray {
         val out = JSONArray()
         if (messages.length() > 0) out.put(messages.optJSONObject(0))
         val extraSystem = mutableListOf<JSONObject>()
