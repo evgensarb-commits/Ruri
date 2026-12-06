@@ -312,18 +312,42 @@ object MemoryRetriever {
      * Now it delegates, so a fix in one place fixes both — the only difference is that this
      * entry point stays silent when nothing matches.
      */
-    fun recall(root: File, query: String, limit: Int = 6): String {
-        val terms = tokenize(query)
-        if (terms.isEmpty()) return ""
+    /**
+     * Gathers the candidates for one turn, and nothing else.
+     *
+     * This used to be a "recall" that took the top three hits by word overlap and pasted them into
+     * the prompt. Word overlap is not relevance: three sentences sharing a common noun came back as
+     * "memories" whether or not they had anything to do with the conversation, and she was expected
+     * to answer around them.
+     *
+     * Now the retrieval side does only what it is good at — a wide, generous sweep of everything
+     * that could possibly match — and the choosing is left to her, in [ChatStyle.recallAnalysisSection].
+     */
+    fun candidates(root: File, query: String, limit: Int = 20): List<Memory> {
+        if (tokenize(query).isEmpty()) return emptyList()
         // Prompt enrichment runs on every turn, so it reads a bounded tail rather than the whole
         // journal; the explicit search tool is the thorough path.
-        val hits = collect(root, query, SCOPE_ALL, fullScan = false)
-        if (hits.isEmpty()) return ""
-        val builder = StringBuilder()
-        for ((memory, _) in hits.sortedByDescending { it.second }.take(limit.coerceIn(1, 30))) {
-            builder.append("- [${memory.kind}] ${memory.text.take(300)}\n")
-        }
-        return builder.toString()
+        return collect(root, query, SCOPE_ALL, fullScan = false)
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .distinctBy { it.kind + "|" + it.text }
+            .take(limit.coerceIn(1, 60))
+    }
+
+    /** One candidate, formatted the way she has to judge it: type, date, and the text. */
+    fun describeCandidate(memory: Memory): String {
+        val when_ = if (memory.timestamp > 0L) {
+            java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale("ru"))
+                .format(java.util.Date(memory.timestamp))
+        } else "дата неизвестна"
+        return "- [${memory.kind}] $when_: ${memory.text.take(320)}"
+    }
+
+    /** Kept for callers that want a plain list; the chat path now uses [candidates]. */
+    fun recall(root: File, query: String, limit: Int = 6): String {
+        val found = candidates(root, query, limit.coerceIn(1, 30))
+        if (found.isEmpty()) return ""
+        return found.joinToString("\n") { describeCandidate(it) } + "\n"
     }
 
     private fun tokenize(value: String): Set<String> =
