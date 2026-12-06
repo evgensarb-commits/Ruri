@@ -329,7 +329,7 @@ object MemoryRetriever {
      * Now the retrieval side does only what it is good at — a wide, generous sweep of everything
      * that could possibly match — and the choosing is left to her, in [ChatStyle.recallAnalysisSection].
      */
-    fun candidates(root: File, query: String, limit: Int = 20): List<Memory> {
+    internal fun candidates(root: File, query: String, limit: Int = 20): List<Memory> {
         if (tokenize(query).isEmpty()) return emptyList()
         // Prompt enrichment runs on every turn, so it reads a bounded tail rather than the whole
         // journal; the explicit search tool is the thorough path.
@@ -341,7 +341,7 @@ object MemoryRetriever {
     }
 
     /** One candidate, formatted the way she has to judge it: type, date, and the text. */
-    fun describeCandidate(memory: Memory): String {
+    internal fun describeCandidate(memory: Memory): String {
         val when_ = if (memory.timestamp > 0L) {
             java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", java.util.Locale("ru"))
                 .format(java.util.Date(memory.timestamp))
