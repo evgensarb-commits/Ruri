@@ -2609,7 +2609,7 @@ class FullSearchTest {
         val reader = RepoSources.text("app/src/main/java/com/ruri/MemoryRetriever.kt")
         // Two copies of the scoring logic drifted apart before; recall now delegates.
         assertTrue("recall must reuse collect",
-            reader.contains("val hits = collect(root, query, SCOPE_ALL, fullScan = false)"))
+            reader.contains("return collect(root, query, SCOPE_ALL, fullScan = false)"))
         assertTrue("search must exist", reader.contains("fun search("))
     }
 
@@ -4210,9 +4210,12 @@ class SceneWritingTest {
             engine.contains("val keepSceneOpenings = ChatStyle.roleplayEnabled(root)"))
     }
 
-    @Test fun aSceneGetsALongerVerbatimWindow() {
+    @Test fun theVerbatimWindowIsTheSameInBothModes() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        assertTrue("the window must grow for a scene",
+        // The Commander asked for fifteen everywhere; a scene no longer gets its own number, so
+        // the two paths cannot drift apart again.
+        assertTrue("fifteen for every mode", engine.contains("val historyWindow = 15"))
+        assertFalse("the mode must not change the window",
             engine.contains("if (ChatStyle.roleplayEnabled(root)) 14 else 6"))
     }
 
@@ -5110,9 +5113,13 @@ class DialogueWindowAndRecallTest {
     @Test fun anEmptySearchAddsNothingToThePrompt() {
         val dir = root()
         try {
-            // Nothing to recall: the block must be absent, not empty-with-a-header.
-            val found = MemoryRetriever.candidates(dir, "совершенно случайное слово", limit = 20)
+            // Nothing to recall: the block must be absent, not empty-with-a-header. The query is
+            // deliberately a non-word, because ordinary words like "слово" do appear in a journal
+            // and would match through suffix normalisation.
+            val found = MemoryRetriever.candidates(dir, "кщзфыжъ", limit = 20)
             assertEquals(0, found.size)
+            // And a query made only of stop words must also find nothing.
+            assertEquals(0, MemoryRetriever.candidates(dir, "это как что для", limit = 20).size)
         } finally { dir.deleteRecursively() }
     }
 
