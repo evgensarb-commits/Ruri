@@ -5393,12 +5393,12 @@ class MemoryQuizTest {
             val now = 1_700_000_000_000L
             val day = 86_400_000L
             // The same claim twice: one from today, one from two months ago.
-            // Real messages carry more than one word; a two-word fixture is filtered by the
-            // three-character rule that drops stop-word-sized tokens.
+            // Two distinct sentences about the same thing: identical text would be collapsed by
+            // the candidate dedupe, and this test is about ordering, not about that.
             val fresh = JSONObject().put("type", "message").put("who", "commander")
-                .put("text", "старший маяк стоит на северном берегу").put("ts", now - day)
+                .put("text", "старший маяк стоит на северном берегу и мигает").put("ts", now - day)
             val stale = JSONObject().put("type", "message").put("who", "commander")
-                .put("text", "старший маяк стоит на северном берегу").put("ts", now - 60 * day)
+                .put("text", "старший маяк стоит на северном берегу, старый и серый").put("ts", now - 60 * day)
             FileManager.appendEvent(dir, stale)
             FileManager.appendEvent(dir, fresh)
 
