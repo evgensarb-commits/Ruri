@@ -505,6 +505,9 @@ object ChatEngine {
         val factContext = StringBuilder()
         for (index in maxOf(0, facts.length() - 8) until facts.length()) {
             val fact = facts.optJSONObject(index) ?: continue
+            // A rejected claim was deleted on purpose; feeding it back here would resurrect it in
+            // every prompt without any of the provenance rules that keep it dead.
+            if (fact.optString("status", "asserted") == "rejected") continue
             val value = fact.optString("text").trim()
             if (value.isNotBlank()) factContext.append("- ").append(value.take(200)).append("\n")
         }

@@ -5393,15 +5393,17 @@ class MemoryQuizTest {
             val now = 1_700_000_000_000L
             val day = 86_400_000L
             // The same claim twice: one from today, one from two months ago.
+            // Real messages carry more than one word; a two-word fixture is filtered by the
+            // three-character rule that drops stop-word-sized tokens.
             val fresh = JSONObject().put("type", "message").put("who", "commander")
-                .put("text", "маяк на севере").put("ts", now - day)
+                .put("text", "старший маяк стоит на северном берегу").put("ts", now - day)
             val stale = JSONObject().put("type", "message").put("who", "commander")
-                .put("text", "маяк на севере").put("ts", now - 60 * day)
+                .put("text", "старший маяк стоит на северном берегу").put("ts", now - 60 * day)
             FileManager.appendEvent(dir, stale)
             FileManager.appendEvent(dir, fresh)
 
-            val found = MemoryRetriever.candidates(dir, "маяк", limit = 5)
-            assertTrue("both are found", found.size >= 2)
+            val found = MemoryRetriever.candidates(dir, "старший маяк северный берег", limit = 5)
+            assertTrue("both are found, got ${found.size}", found.size >= 2)
             // The newest must come first: relevance is equal, so freshness decides.
             assertTrue("the fresh one must rank first", found.first().timestamp >= now - 2 * day)
         } finally { dir.deleteRecursively() }
