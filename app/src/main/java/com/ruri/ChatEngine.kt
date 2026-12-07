@@ -505,6 +505,9 @@ object ChatEngine {
         val factContext = StringBuilder()
         for (index in maxOf(0, facts.length() - 8) until facts.length()) {
             val fact = facts.optJSONObject(index) ?: continue
+            // A rejected claim was deleted on purpose; feeding it back here would resurrect it in
+            // every prompt without any of the provenance rules that keep it dead.
+            if (fact.optString("status", "asserted") == "rejected") continue
             val value = fact.optString("text").trim()
             if (value.isNotBlank()) factContext.append("- ").append(value.take(200)).append("\n")
         }
@@ -590,6 +593,7 @@ object ChatEngine {
             "Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ. Это не контекст одного диалога; ты помнишь между сессиями.\n" +
             "ТВОЯ АВТОБИОГРАФИЯ (L3):\n$summary\n" +
             "ТВОИ ФАКТЫ (L1):\n$factContext\n" +
+            pinnedFactsContext(root) +
             "ТВОЙ ДНЕВНИК (L2):\n$diaryContext\n" +
             "ПОСЛЕДНИЕ СОБЫТИЯ ТВОЕГО ТЕЛА (L0):\n$bodyEventContext"
 
@@ -1478,6 +1482,25 @@ object ChatEngine {
         } else {
             "Запомнила как факт, оснований: ${verified.size}."
         }
+    }
+
+    /**
+     * The handful of facts marked important enough that the topic never matters.
+     *
+     * They are placed right after L1 and before the recall candidates, so a promise, a name or a
+     * date is in front of her in every conversation instead of only when a word happens to match.
+     */
+    internal fun pinnedFactsContext(root: File): String {
+        return runCatching {
+            val stored = JSONObject(FileManager.read(root, "memory/L1_facts.json"))
+                .optJSONArray("facts") ?: JSONArray()
+            val pinned = MemoryPolicy.pinnedFacts(stored)
+            if (pinned.isEmpty()) return ""
+            val listed = pinned.joinToString("\n") { "- " + it.optString("text").take(300) }
+            "ВАЖНОЕ, ЧТО ТЫ ПОМНИШЬ ВСЕГДА. Это важные факты о Командире и о вашей связи; " +
+                "держи их в голове независимо от темы. Не пересказывай их без повода — они нужны, " +
+                "чтобы не противоречить себе и не переспрашивать.\n$listed\n"
+        }.getOrDefault("")
     }
 
     private fun readJson(root: File, path: String): JSONObject =

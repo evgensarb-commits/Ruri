@@ -118,7 +118,16 @@ object FactExtractor {
         val models = config.optJSONArray("models") ?: JSONArray()
         // One route only: index 0 or nothing.
         val order: List<Int> = if (models.length() > 0) listOf(0) else emptyList()
-        val prompt = buildPrompt(transcriptWindow)
+        // The model sees what is already known, so the cheapest dedupe is the one it does itself.
+        val knownFacts = runCatching {
+            val stored = JSONObject(FileManager.read(root, "memory/L1_facts.json")).optJSONArray("facts")
+                ?: JSONArray()
+            (0 until stored.length())
+                .mapNotNull { stored.optJSONObject(it) }
+                .takeLast(40)
+                .joinToString("\n") { "- " + it.optString("text").take(140) }
+        }.getOrDefault("")
+        val prompt = buildPrompt(transcriptWindow, knownFacts.ifBlank { "— пока пусто" })
         var parsed: JSONObject? = null
         var usedModel = ""
         for (index in order) {
@@ -214,15 +223,19 @@ object FactExtractor {
             val verified = if (root != null) Provenance.verifiedSources(root, cited) else cited
             if (verified.isEmpty()) continue
 
-            val normalized = normalize(text)
+            // Her own feelings belong in the diary. Filing them as facts about the Commander is how
+            // the fact store kept filling with things that were never facts.
+            val kind = MemoryPolicy.kindOf(candidate)
+            if (kind == MemoryPolicy.KIND_COMMANDER && MemoryPolicy.looksLikeOwnState(text)) continue
+            val importance = candidate.optInt("importance", 0).coerceIn(
+                MemoryPolicy.MIN_IMPORTANCE, MemoryPolicy.MAX_IMPORTANCE
+            )
+
+            // Exact text first, then token overlap: the same claim written differently is the same
+            // claim, and two copies of it made the store look richer than it was.
             var existing: JSONObject? = null
-            for (factIndex in 0 until facts.length()) {
-                val fact = facts.optJSONObject(factIndex) ?: continue
-                if (normalize(fact.optString("text")) == normalized) {
-                    existing = fact
-                    break
-                }
-            }
+            val duplicateIndex = MemoryPolicy.findDuplicateText(facts, text)
+            if (duplicateIndex >= 0) existing = facts.optJSONObject(duplicateIndex)
 
             if (existing != null) {
                 // Re-deriving a claim the Commander rejected must not make it fresher: weight
@@ -236,6 +249,10 @@ object FactExtractor {
                 existing.put("explicit", existing.optBoolean("explicit", false) || explicit)
                 existing.put("source_event_ids", mergeIds(existing.optJSONArray("source_event_ids"), JSONArray(verified)))
                 if (existing.optString("source_model").isBlank()) existing.put("source_model", sourceModel)
+                // A stronger reading of the same fact keeps its new weight; a weaker one never
+                // demotes what is already known.
+                existing.put("importance", maxOf(MemoryPolicy.importanceOf(existing), importance))
+                if (existing.optString("kind").isBlank()) existing.put("kind", kind)
                 updated++
             } else {
                 // A full store no longer silently drops the new claim: the weakest entry goes.
@@ -251,6 +268,8 @@ object FactExtractor {
                         .put("id", "fact-" + UUID.randomUUID().toString())
                         .put("text", text)
                         .put("category", candidate.optString("category", "general").take(40))
+                        .put("importance", importance)
+                        .put("kind", kind)
                         .put("confidence", confidence)
                         .put("explicit", explicit)
                         .put("source_event_ids", JSONArray(verified))
@@ -359,19 +378,44 @@ object FactExtractor {
         return pending
     }
 
-    private fun buildPrompt(transcript: JSONArray): String = """
-        Извлеки из переписки устойчивые факты, которые будут полезны Рури в будущих разговорах:
-        предпочтения, долгосрочные проекты, явно заявленные цели, повторяющиеся привычки,
-        важные события, отношения, личные обстоятельства и значимые особенности Командира.
-        Учитывай как доказательства только реплики со speaker="commander". Ответы assistant разрешены как контекст.
-        Не выводи предположения из одного случайного сообщения. Личные сведения, включая здоровье,
-        убеждения, отношения и местоположение, не исключай автоматически: сохраняй их, если Командир
-        сообщил их явно или они устойчиво повторяются и важны для будущего контекста.
-        Никогда не извлекай и не сохраняй пароли, коды подтверждения, токены, ключи, номера карт. Личный контекст (предпочтения, проекты, отношения) сохраняй; секреты — нет.
+    private fun buildPrompt(transcript: JSONArray, knownFacts: String = ""): String = """
+        Ты извлекаешь факты из переписки для Рури — искусственной личности, которая живёт на телефоне Командира.
+        Это разбор памяти, а не разговор: ценность результата в том, что действительно пригодится в будущем.
+
+        ЧТО ХРАНИТЬ (только это):
+        - устойчивые предпочтения: что Командир любит и не любит, как хочет, чтобы с ним говорили;
+        - имена: его, его близких, домашних животных, проектов, мест;
+        - даты и сроки: дни рождения, дедлайны, «с такого-то числа», годовщины;
+        - обещания и договорённости: кто что кому сказал и когда сделает;
+        - решения: что решили и как;
+        - отношение к Командиру: как связаны, что изменилось между ними.
+
+        ЧТО НЕ ХРАНИТЬ:
+        - приветствия и болтовню без содержания («привет», «как дела», «понял»);
+        - то, что уже есть в списке известных фактов ниже — по смыслу, даже если слова другие;
+        - её собственные сиюминутные эмоции и мысли. Это дневник, а не факты. Строка
+          «я скучаю» или «мне тревожно» в факты о Командире не попадает никогда.
+
+        Учитывай как доказательства только реплики со speaker="commander"; ответы assistant — контекст.
+        Не выводи предположения из одного случайного сообщения. Пароли, коды, токены, ключи и номера
+        карт не извлекай никогда.
         Для каждого факта укажи точные event_id исходных реплик Командира.
+
+        У каждого факта три обязательных свойства:
+        - importance: 1-5. 1 = мелочь, которая забудется; 2 = бытовая деталь; 3 = полезно знать;
+          4 = важно и всплывёт; 5 = обещание, решение, ключевое предпочтение, имя или дата.
+        - kind: commander (о Командире), world (о мире, событиях, местах), relationship
+          (об отношениях с Командиром), promise (обещание или договорённость).
+          Чувства самой Рури сюда не относятся — это не факты.
+        - text: одно короткое утверждение своими словами, без воды.
+
         Верни только корректный JSON без markdown:
-        {"facts":[{"text":"...","category":"preference|project|goal|habit|personal_context|commander_task|other","confidence":0.0,"explicit":true,"sensitivity":"normal|personal_context","evidence_event_ids":["evt-..."]}]}
-        Если устойчивых фактов нет, верни {"facts":[]}.
+        {"facts":[{"text":"...","importance":3,"kind":"commander","category":"preference|project|goal|habit|personal_context|commander_task|other","confidence":0.0,"explicit":true,"sensitivity":"normal|personal_context","evidence_event_ids":["evt-..."]}]}
+        Если хранить нечего, верни {"facts":[]}.
+
+        Уже известные факты (не повторяй их):
+        $knownFacts
+
         Переписка:
         $transcript
     """.trimIndent()
