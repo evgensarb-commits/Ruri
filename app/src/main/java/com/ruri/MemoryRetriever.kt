@@ -244,8 +244,11 @@ object MemoryRetriever {
             val ageDays = if (memory.timestamp > 0L) {
                 (now - memory.timestamp).coerceAtLeast(0L) / 86_400_000.0
             } else 3650.0
-            val recency = 1.0 / (1.0 + ageDays / 365.0)
-            var score = coverage * 3.0 + density + recency * 0.15 +
+            // A year-long horizon made freshness almost irrelevant: a fact from yesterday and one
+            // from last month scored the same. Ten days to halve means a fresh memory wins a tie,
+            // which is what "recent wins when relevance is equal" actually requires.
+            val recency = 1.0 / (1.0 + ageDays * 0.1)
+            var score = coverage * 3.0 + density + recency +
                 memory.confidence.coerceIn(0.0, 1.0) * 0.1
             memory.emotionAfter?.let { episodeEmotion ->
                 for (emotion in queryEmotions) {
@@ -287,8 +290,9 @@ object MemoryRetriever {
             val ageDays = if (memory.timestamp > 0L) {
                 (now - memory.timestamp).coerceAtLeast(0L) / 86_400_000.0
             } else 3650.0
-            val recency = 1.0 / (1.0 + ageDays / 365.0)
-            val score = 0.55 + links.size.coerceAtMost(3) * 0.18 + recency * 0.05
+            // The same horizon as the main ranking, so an associated hit is not stale by construction.
+            val recency = 1.0 / (1.0 + ageDays * 0.1)
+            val score = 0.55 + links.size.coerceAtMost(3) * 0.18 + recency * 0.15
             // The label records the route, so a linked memory is never mistaken for a direct hit.
             val via = links.sorted().take(2).joinToString(", ")
             scored.add(

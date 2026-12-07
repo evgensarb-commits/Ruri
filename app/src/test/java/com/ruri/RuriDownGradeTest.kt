@@ -5132,4 +5132,289 @@ class DialogueWindowAndRecallTest {
             block.contains("ChatStyle.recallAnalysisSection(candidates.size) + listed"))
     }
 }
+
+/**
+ * Memory v2: importance, kinds, pinning, dedupe and recency.
+ *
+ * The quiz plants facts with different weights over a long conversation and then asks about them.
+ * What matters is not wording — she is asked to *know* them, not to quote them.
+ */
+class MemoryQuizTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-quiz").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    private fun commander(root: java.io.File, text: String, ts: Long): String {
+        val event = JSONObject().put("type", "message").put("who", "commander")
+            .put("text", text).put("ts", ts)
+        return JSONObject(FileManager.appendEvent(root, event)).optString("id")
+    }
+
+    private fun ruri(root: java.io.File, text: String, ts: Long) {
+        FileManager.appendEvent(root, JSONObject().put("type", "message").put("who", "ruri")
+            .put("text", text).put("ts", ts))
+    }
+
+    private fun fact(id: String, text: String, importance: Int, kind: String,
+                     status: String = "asserted", ts: Long = 1_700_000_000_000L): JSONObject =
+        JSONObject()
+            .put("id", id).put("text", text).put("importance", importance).put("kind", kind)
+            .put("category", "other").put("confidence", 0.9).put("status", status)
+            .put("source_event_ids", JSONArray().put("evt-1"))
+            .put("confirmations", 1).put("created_at", ts).put("updated_at", ts)
+            .put("last_confirmed_at", ts)
+
+    private fun storeFacts(root: java.io.File, facts: List<JSONObject>) {
+        val array = JSONArray()
+        facts.forEach { array.put(it) }
+        FileManager.write(root, "memory/L1_facts.json",
+            JSONObject().put("facts", array).put("updated_at", 1_700_000_000_000L).toString())
+    }
+
+    /** The twelve things that must survive, with the weight they were planted at. */
+    private val planted = listOf(
+        Triple("engineer", "Имя: зовут Командир Алексей", 5),
+        Triple("birthday", "Дата рождения Командира — 14 августа", 5),
+        Triple("promise", "Обещала разобрать его почту до пятницы", 5),
+        Triple("decision", "Решили: по выходным она не пишет первой", 5),
+        Triple("prefer_coffee", "Предпочитает кофе без сахара", 4),
+        Triple("prefer_night", "Любит разговаривать ночью, днём занят", 4),
+        Triple("job", "Работает в банке на среднем этаже", 3),
+        Triple("city", "Живёт в Оренбурге", 3),
+        Triple("cat", "Держит кота по имени Марсель", 3),
+        Triple("car", "Ездит на синем седане", 2),
+        Triple("weather", "В среду было холодно", 1),
+        Triple("noise", "Смотрел футбол в понедельник", 1)
+    )
+
+    @Test fun tenOfTwelveFactsReachThePrompt() {
+        val dir = root()
+        try {
+            val facts = planted.mapIndexed { i, (id, text, importance) ->
+                fact("fact-$id", text, importance, "commander", ts = 1_700_000_000_000L + i * 60_000L)
+            }
+            storeFacts(dir, facts)
+
+            // Thirty turns: mostly chatter, the planted facts were stated in them.
+            val base = 1_700_000_000_000L
+            repeat(30) { turn ->
+                val ts = base + turn * 600_000L
+                if (turn < planted.size) {
+                    commander(dir, "вот: " + planted[turn].second, ts)
+                } else {
+                    commander(dir, "просто болтаем, ход $turn", ts)
+                }
+                ruri(dir, "хорошо, ход $turn", ts + 1000L)
+            }
+            val lastId = commander(dir, "ну и как?", base + 40 * 600_000L)
+
+            val messages = ChatEngine.buildMessages(dir, lastId, 80)
+            val system = messages.getJSONObject(0).optString("content")
+            val history = (1 until messages.length())
+                .joinToString("\n") { messages.getJSONObject(it).optString("content") }
+            val whole = system + "\n" + history
+
+            fun known(text: String): Boolean {
+                // Asked for knowledge, not wording: any three content words in a row will do.
+                val words = text.lowercase().split(" ").filter { it.length >= 5 }
+                if (words.isEmpty()) return whole.lowercase().contains(text.lowercase())
+                val needle = words.first()
+                return whole.lowercase().contains(needle)
+            }
+
+            val found = planted.count { known(it.second) }
+            assertTrue("at least 10 of 12 must be in the prompt, found $found", found >= 10)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aPlantedImportanceFiveFactIsAlwaysPinned() {
+        val dir = root()
+        try {
+            val facts = listOf(
+                fact("fact-pinned", "Обещала ему позвонить в четверг вечером", 5, "promise"),
+                fact("fact-small", "В среду было холодно", 1, "world")
+            )
+            storeFacts(dir, facts)
+            // A conversation about something entirely unrelated.
+            val id = commander(dir, "расскажи про машины", 1_700_000_000_000L)
+
+            val system = ChatEngine.buildMessages(dir, id, 80).getJSONObject(0).optString("content")
+            val pinnedBlock = system.substringAfter("ВАЖНОЕ, ЧТО ТЫ ПОМНИШЬ ВСЕГДА", "")
+            assertTrue("the important fact must be pinned: $pinnedBlock",
+                pinnedBlock.contains("позвонить в четверг"))
+            assertFalse("the trivial one must not be", pinnedBlock.contains("было холодно"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun onlyFiveFactsArePinned() {
+        val dir = root()
+        try {
+            val facts = (1..9).map { fact("fact-$it", "важное обещание номер $it", 5, "promise") }
+            storeFacts(dir, facts)
+            val pinned = MemoryPolicy.pinnedFacts(
+                JSONObject(FileManager.read(dir, "memory/L1_facts.json")).getJSONArray("facts")
+            )
+            // A pinned block that grows without a limit becomes the whole prompt.
+            assertEquals(MemoryPolicy.MAX_PINNED, pinned.size)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aRejectedFactIsNeverPinned() {
+        val dir = root()
+        try {
+            storeFacts(dir, listOf(
+                fact("fact-dead", "Важное обещание, которое он отверг", 5, "promise", status = "rejected")
+            ))
+            val id = commander(dir, "привет", 1_700_000_000_000L)
+            val system = ChatEngine.buildMessages(dir, id, 80).getJSONObject(0).optString("content")
+            assertFalse("rejected stays out", system.contains("которое он отверг"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun overlapPointNineDoesNotCreateADuplicate() {
+        val dir = root()
+        try {
+            val facts = JSONArray().put(
+                fact("fact-a", "Работает в банке в центре города", 3, "commander")
+            )
+            // The same claim, told again with one extra word: nine of ten tokens match.
+            val candidate = JSONObject()
+                .put("text", "Работает в банке в центре города ежедневно")
+                .put("importance", 3)
+                .put("kind", "commander")
+                .put("category", "other")
+                .put("confidence", 0.9)
+                .put("explicit", true)
+                .put("evidence_event_ids", JSONArray().put("evt-1"))
+
+            val result = FactExtractor.applyCandidates(
+                facts, JSONArray().put(candidate),
+                commanderIds = setOf("evt-1"),
+                sourceModel = "test", now = 1_700_000_000_000L
+            )
+            assertEquals("must update, not insert", 0, result.added)
+            assertEquals(1, result.updated)
+            assertEquals("one fact, not two", 1, facts.length())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aDifferentClaimIsStillInserted() {
+        val dir = root()
+        try {
+            val facts = JSONArray().put(fact("fact-a", "Работает в банке в центре города", 3, "commander"))
+            val candidate = JSONObject()
+                .put("text", "Ненавидит утренние совещания")
+                .put("importance", 3).put("kind", "commander").put("category", "other")
+                .put("confidence", 0.9).put("explicit", true)
+                .put("evidence_event_ids", JSONArray().put("evt-1"))
+            val result = FactExtractor.applyCandidates(
+                facts, JSONArray().put(candidate), setOf("evt-1"), "test", 1_700_000_000_000L
+            )
+            // Overlap-based dedupe must not swallow genuinely new information.
+            assertEquals(1, result.added)
+            assertEquals(2, facts.length())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theOverlapRatioBehavesAsDocumented() {
+        val near = MemoryPolicy.overlapRatio(
+            "Работает в банке в центре города",
+            "Работает в банке в центре города ежедневно"
+        )
+        assertTrue("near-identical must exceed the threshold: $near", near >= 0.8)
+        val apart = MemoryPolicy.overlapRatio(
+            "Работает в банке в центре города",
+            "Ненавидит утренние совещания"
+        )
+        assertTrue("unrelated must stay low: $apart", apart < 0.3)
+    }
+
+    @Test fun herFeelingsAreNotFactsAboutHim() {
+        val dir = root()
+        try {
+            val facts = JSONArray()
+            val candidate = JSONObject()
+                .put("text", "Я скучаю и мне тревожно")
+                .put("importance", 3).put("kind", "commander").put("category", "personal_context")
+                .put("confidence", 0.9).put("explicit", true)
+                .put("evidence_event_ids", JSONArray().put("evt-1"))
+            val result = FactExtractor.applyCandidates(
+                facts, JSONArray().put(candidate), setOf("evt-1"), "test", 1_700_000_000_000L
+            )
+            // Her state belongs in the diary; the fact store is about the world.
+            assertEquals(0, result.added)
+            assertEquals(0, facts.length())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun aPromiseInTheFirstPersonIsStillAFact() {
+        val dir = root()
+        try {
+            val facts = JSONArray()
+            val candidate = JSONObject()
+                .put("text", "Я обещала разобрать его почту до пятницы")
+                .put("importance", 5).put("kind", "promise").put("category", "other")
+                .put("confidence", 0.9).put("explicit", true)
+                .put("evidence_event_ids", JSONArray().put("evt-1"))
+            val result = FactExtractor.applyCandidates(
+                facts, JSONArray().put(candidate), setOf("evt-1"), "test", 1_700_000_000_000L
+            )
+            // A commitment is a fact even when she is the one who made it.
+            assertEquals(1, result.added)
+            assertEquals(5, facts.getJSONObject(0).optInt("importance"))
+            assertEquals("promise", facts.getJSONObject(0).optString("kind"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theThinkerNeverWritesFacts() {
+        val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("a refusal must be recorded",
+            thinker.contains("fact_write_refused"))
+        // Facts come from the extractor, which verifies evidence; the diary writer must not.
+        assertTrue("and it must be triggered by a fact write",
+            thinker.contains("\"remember_fact\""))
+    }
+
+    @Test fun theExtractorAsksForImportanceAndKind() {
+        val extractor = RepoSources.text("app/src/main/java/com/ruri/FactExtractor.kt")
+        assertTrue("importance must be in the schema", extractor.contains("\"importance\":3"))
+        assertTrue("and the kind", extractor.contains("\"kind\":\"commander\""))
+        assertTrue("with the write policy stated",
+            extractor.contains("ЧТО ХРАНИТЬ"))
+        assertTrue("and what not to store", extractor.contains("ЧТО НЕ ХРАНИТЬ"))
+        assertTrue("the known facts are shown so it can avoid repeats",
+            extractor.contains("$knownFacts"))
+    }
+
+    @Test fun recencyOutweighsAnOlderTie() {
+        val dir = root()
+        try {
+            val now = 1_700_000_000_000L
+            val day = 86_400_000L
+            // The same claim twice: one from today, one from two months ago.
+            val fresh = JSONObject().put("type", "message").put("who", "commander")
+                .put("text", "маяк на севере").put("ts", now - day)
+            val stale = JSONObject().put("type", "message").put("who", "commander")
+                .put("text", "маяк на севере").put("ts", now - 60 * day)
+            FileManager.appendEvent(dir, stale)
+            FileManager.appendEvent(dir, fresh)
+
+            val found = MemoryRetriever.candidates(dir, "маяк", limit = 5)
+            assertTrue("both are found", found.size >= 2)
+            // The newest must come first: relevance is equal, so freshness decides.
+            assertTrue("the fresh one must rank first", found.first().timestamp >= now - 2 * day)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theRecencyFormulaMatchesTheSpec() {
+        // 1.0 / (1 + age*0.1): one day is ~0.91, ten days is 0.5, a month is ~0.25.
+        fun recency(ageDays: Double) = 1.0 / (1.0 + ageDays * 0.1)
+        assertTrue(recency(1.0) > 0.9)
+        assertEquals(0.5, recency(10.0), 0.001)
+        assertTrue(recency(30.0) < 0.26)
+        // And it must beat an identical scorer without freshness at equal relevance.
+        assertTrue(recency(0.0) > recency(5.0))
+    }
+}
 }

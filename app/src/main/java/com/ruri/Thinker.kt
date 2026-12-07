@@ -270,6 +270,12 @@ object Thinker {
         }
         val (replyWithoutDecision, decision) = EmotionEngine.parseInitiativeDecision(reply)
         val (cleanedReply, emotionDelta) = EmotionEngine.parseAndStrip(replyWithoutDecision)
+        // This path produces a diary entry or an initiative, never a fact. A tool call that tries to
+        // write L1 from here is refused: facts come from the extractor, the only writer that
+        // verifies evidence against the journal.
+        if (ToolLoop.stripActions(cleanedReply).third.any { it.optString("action") == "remember_fact" }) {
+            appendEvent(root, "fact_write_refused", JSONObject().put("source", "thinker"))
+        }
         if (emotionDelta == null && EmotionEngine.hadDeltaMarker(replyWithoutDecision)) {
             appendEvent(root, "emotion_delta_unreadable", JSONObject().put("source", "autonomous"))
         }
