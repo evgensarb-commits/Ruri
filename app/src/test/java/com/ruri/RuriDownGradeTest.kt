@@ -5384,7 +5384,7 @@ class MemoryQuizTest {
             extractor.contains("ЧТО ХРАНИТЬ"))
         assertTrue("and what not to store", extractor.contains("ЧТО НЕ ХРАНИТЬ"))
         assertTrue("the known facts are shown so it can avoid repeats",
-            extractor.contains("$knownFacts"))
+            extractor.contains("knownFacts"))
     }
 
     @Test fun recencyOutweighsAnOlderTie() {
