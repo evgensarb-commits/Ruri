@@ -491,7 +491,12 @@ object ChatEngine {
      * executor any more, so telling the model about JSON actions would only make it emit
      * actions nobody runs.
      */
-    internal fun buildMessages(root: File, commanderMessageId: String?, batteryPercent: Int = 50): JSONArray {
+    internal fun buildMessages(
+        root: File,
+        commanderMessageId: String?,
+        batteryPercent: Int = 50,
+        now: Long = System.currentTimeMillis()
+    ): JSONArray {
         val character = readJson(root, "core/character.json")
         val priorities = readJson(root, "core/priorities.json")
         val constitution = readJson(root, "core/constitution.json")
@@ -509,14 +514,21 @@ object ChatEngine {
             // every prompt without any of the provenance rules that keep it dead.
             if (fact.optString("status", "asserted") == "rejected") continue
             val value = fact.optString("text").trim()
-            if (value.isNotBlank()) factContext.append("- ").append(value.take(200)).append("\n")
+            if (value.isNotBlank()) {
+                factContext.append("- ")
+                    .append(agePrefix(fact.optLong("created_at", fact.optLong("updated_at", 0L)), now))
+                    .append(value.take(200)).append("\n")
+            }
         }
         val diaryContext = StringBuilder()
         for (index in maxOf(0, diary.length() - 3) until diary.length()) {
             val entry = diary.optJSONObject(index) ?: continue
             if (entry.optString("id").isNotBlank() && Tombstone.isDeleted(root, entry.optString("id"))) continue
             val value = entry.optString("text").trim()
-            if (value.isNotBlank()) diaryContext.append("- ").append(value.take(300)).append("\n")
+            if (value.isNotBlank()) {
+                diaryContext.append("- ").append(agePrefix(entry.optLong("ts", 0L), now))
+                    .append(value.take(300)).append("\n")
+            }
         }
         val bodyEventContext = FileManager.readLastLines(
             root, "memory/L0_raw.jsonl", maxLines = 1200, maxBytes = 1024 * 1024
@@ -592,6 +604,7 @@ object ChatEngine {
             "Всё остальное — прозой, и служебные строки Командиру не показываются. " +
             "Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ. Это не контекст одного диалога; ты помнишь между сессиями.\n" +
             "ТВОЯ АВТОБИОГРАФИЯ (L3):\n$summary\n" +
+            nowLine(now) +
             "ТВОИ ФАКТЫ (L1):\n$factContext\n" +
             pinnedFactsContext(root) +
             "ТВОЙ ДНЕВНИК (L2):\n$diaryContext\n" +
@@ -1490,6 +1503,40 @@ object ChatEngine {
      * They are placed right after L1 and before the recall candidates, so a promise, a name or a
      * date is in front of her in every conversation instead of only when a word happens to match.
      */
+    /**
+     * How old a remembered line is, said in words.
+     *
+     * The recency boost reorders retrieval, but it does nothing for her own sense of "when": a fact
+     * from yesterday and one from two months ago looked identical in the prompt, so asking her what
+     * happened first had no basis.
+     */
+    internal fun agePrefix(timestamp: Long, now: Long): String {
+        if (timestamp <= 0L) return ""
+        val minutes = ((now - timestamp).coerceAtLeast(0L)) / 60_000L
+        val hours = minutes / 60L
+        val days = hours / 24L
+        val label = when {
+            minutes < 1L -> "только что"
+            minutes < 60L -> "$minutes мин назад"
+            hours < 24L -> "$hours ч назад"
+            days < 30L -> "$days дн назад"
+            days < 365L -> (days / 30L).toString() + " мес назад"
+            else -> (days / 365L).toString() + " г назад"
+        }
+        return "[$label] "
+    }
+
+    /**
+     * The current moment, so "three days ago" can be placed on a calendar.
+     *
+     * Without it she knows the order of things but not where "now" sits in that order.
+     */
+    internal fun nowLine(now: Long): String {
+        val format = java.text.SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", java.util.Locale("ru"))
+        return "СЕЙЧАС: " + format.format(java.util.Date(now)) +
+            ". Относительные возрасты в контексте считаются от этого момента.\n"
+    }
+
     internal fun pinnedFactsContext(root: File): String {
         return runCatching {
             val stored = JSONObject(FileManager.read(root, "memory/L1_facts.json"))

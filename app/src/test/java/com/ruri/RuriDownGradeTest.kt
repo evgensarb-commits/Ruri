@@ -5419,4 +5419,199 @@ class MemoryQuizTest {
         assertTrue(recency(0.0) > recency(5.0))
     }
 }
+
+/**
+ * The three points the review refused to accept without changes.
+ *
+ * 1. An update must not delete detail. 2. The extraction route has to be configurable without
+ * changing today's behaviour. 3. Her prompt has to say *when* things happened, not only which
+ * ones are fresher.
+ */
+class ReviewMergeRouteAgeTest {
+    private fun root(): java.io.File = Files.createTempDirectory("ruri-review").toFile().also {
+        FileManager.init(it)
+        EmotionEngine.ensure(it)
+    }
+
+    // ------------------------------------------------------------ 1. merge semantics
+
+    @Test fun aShorterRewordingNeverDeletesDetail() {
+        // The reviewer's case, in the exact direction that loses data.
+        val stored = "Он любит кофе по утрам с молоком"
+        val incoming = "Он любит кофе"
+        val merged = MemoryPolicy.mergeTexts(stored, incoming)
+        assertTrue("the morning must survive: $merged", merged.contains("утрам"))
+        assertTrue("the milk must survive: $merged", merged.contains("молок"))
+    }
+
+    @Test fun aLongerRewordingReplacesTheShorterOne() {
+        val stored = "Он любит кофе"
+        val incoming = "Он любит кофе по утрам с молоком"
+        val merged = MemoryPolicy.mergeTexts(stored, incoming)
+        assertEquals(incoming, merged)
+    }
+
+    @Test fun twoSidedDetailIsAppendedNotChosen() {
+        // Each telling carries something the other lacks: neither may be thrown away.
+        val stored = "Он любит кофе по утрам"
+        val incoming = "Он любит кофе с молоком"
+        val merged = MemoryPolicy.mergeTexts(stored, incoming)
+        assertTrue("morning kept: $merged", merged.contains("утрам"))
+        assertTrue("milk kept: $merged", merged.contains("молок"))
+    }
+
+    @Test fun mergeIsIdempotent() {
+        val text = "Он любит кофе по утрам с молоком"
+        assertEquals(text, MemoryPolicy.mergeTexts(text, text))
+        val once = MemoryPolicy.mergeTexts("Он любит кофе", "Он любит кофе с молоком")
+        assertEquals("merging twice must not grow the text", once, MemoryPolicy.mergeTexts(once, "Он любит кофе с молоком"))
+    }
+
+    @Test fun mergeRespectsTheStoreLimit() {
+        val merged = MemoryPolicy.mergeTexts("а".repeat(290), "б".repeat(290))
+        assertTrue("must stay inside the 300-character store limit", merged.length <= 300)
+    }
+
+    @Test fun theUpdatePathActuallyUsesTheMerge() {
+        val extractor = RepoSources.text("app/src/main/java/com/ruri/FactExtractor.kt")
+        assertTrue("the update must merge text, not leave it untouched",
+            extractor.contains("MemoryPolicy.mergeTexts(existing.optString(\"text\"), text)"))
+    }
+
+    @Test fun overlapNineOverAShortFactKeepsTheDetailEndToEnd() {
+        val facts = JSONArray().put(
+            JSONObject().put("id", "fact-a").put("text", "Он любит кофе по утрам с молоком")
+                .put("importance", 3).put("kind", "commander").put("category", "other")
+                .put("confidence", 0.9).put("status", "asserted")
+                .put("source_event_ids", JSONArray().put("evt-1"))
+                .put("created_at", 1_700_000_000_000L).put("updated_at", 1_700_000_000_000L)
+        )
+        val candidate = JSONObject()
+            .put("text", "Он любит кофе по утрам с молоком и сахаром")
+            .put("importance", 3).put("kind", "commander").put("category", "other")
+            .put("confidence", 0.9).put("explicit", true)
+            .put("evidence_event_ids", JSONArray().put("evt-1"))
+
+        val result = FactExtractor.applyCandidates(
+            facts, JSONArray().put(candidate), setOf("evt-1"), "test", 1_700_000_100_000L
+        )
+        assertEquals("it is an update", 1, result.updated)
+        assertEquals("still one fact", 1, facts.length())
+        val text = facts.getJSONObject(0).optString("text")
+        assertTrue("the new detail must be there: $text", text.contains("сахар"))
+        assertTrue("and nothing old was lost: $text", text.contains("утрам"))
+    }
+
+    // ------------------------------------------------------------ 2. the extraction route
+
+    @Test fun theRouteDefaultsToTheFirstModel() {
+        val config = JSONObject().put("models", JSONArray()
+            .put(JSONObject().put("id", "main").put("name", "Основная"))
+            .put(JSONObject().put("id", "flash").put("name", "Быстрая")))
+        val chosen = MemoryRoute.pick(config)
+        // Nothing changes until someone sets the key: today's behaviour is the default.
+        assertEquals("main", chosen!!.optString("id"))
+    }
+
+    @Test fun theRouteCanBePointedAtACheapOne() {
+        val config = JSONObject()
+            .put(MemoryRoute.CONFIG_KEY, "flash")
+            .put("models", JSONArray()
+                .put(JSONObject().put("id", "main").put("name", "Основная"))
+                .put(JSONObject().put("id", "flash").put("name", "Быстрая")))
+        assertEquals("flash", MemoryRoute.pick(config)!!.optString("id"))
+    }
+
+    @Test fun theRouteMatchesByIdOrByName() {
+        val byName = JSONObject()
+            .put(MemoryRoute.CONFIG_KEY, "Быстрая")
+            .put("models", JSONArray()
+                .put(JSONObject().put("id", "main").put("name", "Основная"))
+                .put(JSONObject().put("id", "flash").put("name", "Быстрая")))
+        assertEquals("flash", MemoryRoute.pick(byName)!!.optString("id"))
+    }
+
+    @Test fun anUnknownRouteFallsBackInsteadOfBreakingMemory() {
+        val config = JSONObject()
+            .put(MemoryRoute.CONFIG_KEY, "удалённый-маршрут")
+            .put("models", JSONArray().put(JSONObject().put("id", "main").put("name", "Основная")))
+        // A typo must degrade to today's behaviour, not stop extraction for good.
+        assertEquals("main", MemoryRoute.pick(config)!!.optString("id"))
+    }
+
+    @Test fun noModelsMeansNoRoute() {
+        assertNull(MemoryRoute.pick(JSONObject().put("models", JSONArray())))
+    }
+
+    @Test fun theExtractorHonoursTheConfiguredRoute() {
+        val extractor = RepoSources.text("app/src/main/java/com/ruri/FactExtractor.kt")
+        assertTrue("the extractor must ask the route helper",
+            extractor.contains("MemoryRoute.pick(config)"))
+    }
+
+    // ------------------------------------------------------------ 3. explicit ages
+
+    @Test fun agesAreSaidInWords() {
+        val now = 1_700_000_000_000L
+        val hour = 3_600_000L
+        val day = 24 * hour
+        assertTrue("minutes: " + ChatEngine.agePrefix(now - 5 * 60_000L, now),
+            ChatEngine.agePrefix(now - 5 * 60_000L, now).contains("мин назад"))
+        assertTrue("hours: " + ChatEngine.agePrefix(now - 5 * hour, now),
+            ChatEngine.agePrefix(now - 5 * hour, now).contains("ч назад"))
+        assertTrue("days: " + ChatEngine.agePrefix(now - 3 * day, now),
+            ChatEngine.agePrefix(now - 3 * day, now).contains("3 дн назад"))
+        assertTrue("months: " + ChatEngine.agePrefix(now - 70 * day, now),
+            ChatEngine.agePrefix(now - 70 * day, now).contains("мес назад"))
+        assertEquals("an unknown timestamp adds nothing", "", ChatEngine.agePrefix(0L, now))
+    }
+
+    @Test fun thePromptLinesCarryTheirAge() {
+        val dir = root()
+        try {
+            val now = 1_700_000_000_000L
+            val day = 86_400_000L
+            val facts = JSONArray().put(
+                JSONObject().put("id", "fact-old").put("text", "Работает в банке")
+                    .put("importance", 3).put("kind", "commander").put("category", "other")
+                    .put("confidence", 0.9).put("status", "asserted")
+                    .put("source_event_ids", JSONArray().put("evt-1"))
+                    .put("created_at", now - 3 * day).put("updated_at", now - 3 * day)
+            )
+            FileManager.write(dir, "memory/L1_facts.json", JSONObject().put("facts", facts).toString())
+            val diary = JSONArray().put(
+                JSONObject().put("id", "diary-1").put("text", "Мне было спокойно")
+                    .put("kind", "thought").put("ts", now - 2 * 60 * 60_000L)
+            )
+            FileManager.write(dir, "memory/L2_diary.json", JSONObject().put("entries", diary).toString())
+
+            val commanderId = JSONObject(FileManager.appendEvent(dir, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "привет")
+                .put("ts", now))).optString("id")
+
+            val system = ChatEngine.buildMessages(dir, commanderId, 80, now)
+                .getJSONObject(0).optString("content")
+
+            assertTrue("the fact line must say how old it is: " +
+                system.substringAfter("ТВОИ ФАКТЫ", "").take(200),
+                system.contains("[3 дн назад]"))
+            assertTrue("the diary line too", system.contains("[2 ч назад]"))
+            assertTrue("and she must know the current moment", system.contains("СЕЙЧАС:"))
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun theAgesAreConsistentWithTheClockLine() {
+        val dir = root()
+        try {
+            val now = 1_700_000_000_000L
+            val id = JSONObject(FileManager.appendEvent(dir, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "привет")
+                .put("ts", now))).optString("id")
+            val system = ChatEngine.buildMessages(dir, id, 80, now).getJSONObject(0).optString("content")
+            val clock = system.substringAfter("СЕЙЧАС: ").substringBefore(". Относительные")
+            // A relative age is only usable if "now" is stated in the same prompt.
+            assertTrue("the clock line must carry a date: $clock", clock.contains("2023"))
+        } finally { dir.deleteRecursively() }
+    }
+}
 }

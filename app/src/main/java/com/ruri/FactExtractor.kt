@@ -116,8 +116,16 @@ object FactExtractor {
             return 0
         }
         val models = config.optJSONArray("models") ?: JSONArray()
-        // One route only: index 0 or nothing.
-        val order: List<Int> = if (models.length() > 0) listOf(0) else emptyList()
+        // The extraction route is configurable (core/config.json -> extraction_route) and defaults
+        // to models[0], so behaviour is unchanged unless a cheap route is set for it. Fact extraction
+        // is a small JSON job; paying the chat model's rate for it was part of why a turn cost so
+        // many tokens, and a role-play-tuned model follows a strict schema worse than instruct does.
+        val chosen = MemoryRoute.pick(config)
+        val order: List<Int> =
+            if (chosen == null) emptyList()
+            else (0 until models.length())
+                .filter { models.optJSONObject(it) === chosen }
+                .ifEmpty { listOf(0) }
         // The model sees what is already known, so the cheapest dedupe is the one it does itself.
         val knownFacts = runCatching {
             val stored = JSONObject(FileManager.read(root, "memory/L1_facts.json")).optJSONArray("facts")
@@ -249,6 +257,9 @@ object FactExtractor {
                 existing.put("explicit", existing.optBoolean("explicit", false) || explicit)
                 existing.put("source_event_ids", mergeIds(existing.optJSONArray("source_event_ids"), JSONArray(verified)))
                 if (existing.optString("source_model").isBlank()) existing.put("source_model", sourceModel)
+                // The text is merged, not replaced: two tellings of one fact usually each carry a
+                // detail the other lacks, and choosing between them silently deletes information.
+                existing.put("text", MemoryPolicy.mergeTexts(existing.optString("text"), text))
                 // A stronger reading of the same fact keeps its new weight; a weaker one never
                 // demotes what is already known.
                 existing.put("importance", maxOf(MemoryPolicy.importanceOf(existing), importance))

@@ -130,6 +130,44 @@ object MemoryPolicy {
         return -1
     }
 
+    /** Content words, counted: the measure of how much a fact actually says. */
+    fun informationOf(text: String): Int = tokens(text).size
+
+    /**
+     * Combines an existing fact with a newly stated version of it without losing anything.
+     *
+     * Leaving the old text in place was safe but dropped true additions ("he likes coffee" told
+     * after "he likes coffee with milk in the morning" lost the milk forever the other way round).
+     * Overwriting was worse. So the merge is asymmetric on purpose:
+     *  - a longer new wording wins, because it says more;
+     *  - a shorter new wording never replaces the longer stored one;
+     *  - when each side carries content the other lacks, the unique parts are appended instead of
+     *    being chosen between.
+     */
+    fun mergeTexts(existing: String, incoming: String): String {
+        val old = existing.trim()
+        val new = incoming.trim()
+        if (old.isEmpty()) return new
+        if (new.isEmpty()) return old
+        if (normalizeText(old) == normalizeText(new)) return old
+
+        val oldTokens = tokens(old)
+        val newTokens = tokens(new)
+        if (newTokens.containsAll(oldTokens)) return new   // strictly more information
+        if (oldTokens.containsAll(newTokens)) return old   // nothing new was said
+        if (newTokens.size > oldTokens.size) return new
+
+        // Each side has something the other does not: keep both, without repeating a clause.
+        val unique = newTokens - oldTokens
+        if (unique.isEmpty()) return old
+        val addedClause = new.split(Regex("[,;:]")).map { it.trim() }
+            .filter { part -> part.isNotEmpty() && tokens(part).any { it in unique } }
+            .joinToString(", ")
+        if (addedClause.isBlank()) return old
+        val base = old.trimEnd('.', '!', '?', ' ', ',')
+        return "$base, $addedClause".take(300)
+    }
+
     /** Coerces a proposed kind; unknown values fall back to the category the extractor used. */
     fun kindOf(candidate: JSONObject): String {
         val explicit = candidate.optString("kind").trim().lowercase()
