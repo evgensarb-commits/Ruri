@@ -266,14 +266,14 @@ object LifeStateEngine {
             Log.w("Ruri", "Drive configuration has no drives array; original file was preserved")
             return
         }
-        val goals = readJsonOptional(root, "memory/goals.json")?.optJSONArray("active") ?: JSONArray()
         for (index in 0 until drives.length()) {
             val drive = drives.optJSONObject(index) ?: continue
             val current = drive.optDouble("level", 0.25)
             val updated = when (drive.optString("id")) {
                 "curiosity" -> if (newEventCount > 0) current + min(0.15, newEventCount * 0.025) else current - 0.01
                 "development" -> if (newEventCount > 0) current + 0.01 else current - 0.003
-                "completion" -> (0.25 + goals.length() * 0.12).coerceAtMost(0.95)
+                // The completion drive counts open tasks from the single task store, memory/goals.json.
+                "completion" -> (0.25 + Tasks.active(root).size * 0.12).coerceAtMost(0.95)
                 else -> current
             }.coerceIn(0.0, 1.0)
             drive.put("level", updated)
@@ -353,9 +353,6 @@ object LifeStateEngine {
         ).asReversed().asSequence()
             .mapNotNull { line -> runCatching { JSONObject(line) }.getOrNull() }
             .firstOrNull { it.optString("type") == "message" && it.optString("who") == "commander" }
-        val goalState = readJsonOptional(root, "memory/goals.json") ?: JSONObject()
-        val goals = goalState.optJSONArray("active") ?: JSONArray()
-        val activeTasks = goalState.optJSONArray("active_tasks") ?: JSONArray()
         val recovered = JSONObject()
             .put("schema_version", 2)
             .put("mood", "восстанавливающаяся")
@@ -370,8 +367,6 @@ object LifeStateEngine {
             } ?: 0L)
             .put("last_processed_event_offset", 0L)
             .put("last_thought", 0L)
-            .put("active_goals", JSONArray(goals.toString()))
-            .put("active_tasks", JSONArray(activeTasks.toString()))
             .put("current_focus", "Восстановление состояния из исторического журнала L0")
             .put("state_recovered_at", System.currentTimeMillis())
             .put("state_recovery_reason", "L4 повреждён; исходная копия сохранена в backup, L0 будет обработан повторно")
