@@ -4212,9 +4212,9 @@ class SceneWritingTest {
 
     @Test fun theVerbatimWindowIsTheSameInBothModes() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        // The Commander asked for fifteen everywhere; a scene no longer gets its own number, so
-        // the two paths cannot drift apart again.
-        assertTrue("fifteen for every mode", engine.contains("val historyWindow = 15"))
+        // One number for every mode, so the two paths cannot drift apart again. Thirty: fifteen
+        // filled up before a long conversation came back to its topic.
+        assertTrue("thirty for every mode", engine.contains("val historyWindow = 30"))
         assertFalse("the mode must not change the window",
             engine.contains("if (ChatStyle.roleplayEnabled(root)) 14 else 6"))
     }
@@ -5035,17 +5035,17 @@ class DialogueWindowAndRecallTest {
         EmotionEngine.ensure(it)
     }
 
-    @Test fun theWindowIsFifteenInBothModes() {
+    @Test fun theWindowIsThirtyInBothModes() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         // One number for both modes, as the Commander asked.
-        assertTrue(engine.contains("val historyWindow = 15"))
+        assertTrue(engine.contains("val historyWindow = 30"))
         assertFalse("the mode must no longer change it",
             engine.contains("if (ChatStyle.roleplayEnabled(root)) 14 else 6"))
     }
 
-    @Test fun theFollowUpKeepsTheSameFifteen() {
+    @Test fun theFollowUpKeepsTheSameThirty() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
-        assertTrue(engine.contains("keepTurns: Int = 15"))
+        assertTrue(engine.contains("keepTurns: Int = 30"))
     }
 
     @Test fun theSearchGathersWidelyAndDoesNotChoose() {
