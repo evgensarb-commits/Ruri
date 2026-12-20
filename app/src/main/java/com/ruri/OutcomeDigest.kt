@@ -58,21 +58,22 @@ object OutcomeDigest {
      * Returns the events of the current turn.
      *
      * The turn starts after the last Commander message, or after a later autonomous `wake`, and
-     * ends before the last Ruri reply. When no Ruri reply has been recorded yet — the normal
-     * case when [verifyClaims] runs, because the reply is appended after the check — the turn
-     * runs to the end of the journal, so the tool results that were just appended are included.
+     * ends where the last Ruri reply closed it. A turn is still open while events follow that
+     * reply or while no reply exists yet; then it runs to the end of the journal. The open case is
+     * the normal one for [verifyClaims]: it runs after this turn's tool results were appended but
+     * before the reply is written, so the previous reply must not hide the current turn.
      */
     private fun currentTurnEvents(events: List<JSONObject>): List<JSONObject> {
         val replyIndex = events.indexOfLast {
             it.optString("type") == "message" && it.optString("who") == "ruri"
         }
-        val end = if (replyIndex >= 0) replyIndex else events.size
-        val beforeReply = events.subList(0, end)
-        val commanderIndex = beforeReply.indexOfLast {
+        val turnIsOpen = replyIndex < 0 || replyIndex < events.lastIndex
+        val commanderIndex = events.indexOfLast {
             it.optString("type") == "message" && it.optString("who") == "commander"
         }
-        val wakeIndex = beforeReply.indexOfLast { it.optString("type") == "wake" }
+        val wakeIndex = events.indexOfLast { it.optString("type") == "wake" }
         val start = if (wakeIndex > commanderIndex) wakeIndex + 1 else commanderIndex + 1
+        val end = if (turnIsOpen) events.size else replyIndex
         return if (end > start) events.subList(start, end) else emptyList()
     }
 
@@ -84,7 +85,10 @@ object OutcomeDigest {
             it.optString("type") == "message" && it.optString("who") == "ruri"
         }
         val previousReply = events.getOrNull(replyIndex)
-        val turnEvents = currentTurnEvents(events)
+        // build() reports the turn that ended with the last reply, so it asks the helper for the
+        // slice before that reply: inside the slice the turn is still open.
+        val turnEvents =
+            if (replyIndex >= 0) currentTurnEvents(events.subList(0, replyIndex)) else emptyList()
         val toolResults = turnEvents.filter { it.optString("type") == "tool_result" }
         val successfulTools = toolResults.count { string(it, "ok").equals("true", true) }
         val failedTools = toolResults.size - successfulTools
