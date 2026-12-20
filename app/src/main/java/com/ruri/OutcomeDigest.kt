@@ -54,6 +54,29 @@ object OutcomeDigest {
         }
     }
 
+    /**
+     * Returns the events of the current turn.
+     *
+     * The turn starts after the last Commander message, or after a later autonomous `wake`, and
+     * ends where the last Ruri reply closed it. A turn is still open while events follow that
+     * reply or while no reply exists yet; then it runs to the end of the journal. The open case is
+     * the normal one for [verifyClaims]: it runs after this turn's tool results were appended but
+     * before the reply is written, so the previous reply must not hide the current turn.
+     */
+    private fun currentTurnEvents(events: List<JSONObject>): List<JSONObject> {
+        val replyIndex = events.indexOfLast {
+            it.optString("type") == "message" && it.optString("who") == "ruri"
+        }
+        val turnIsOpen = replyIndex < 0 || replyIndex < events.lastIndex
+        val commanderIndex = events.indexOfLast {
+            it.optString("type") == "message" && it.optString("who") == "commander"
+        }
+        val wakeIndex = events.indexOfLast { it.optString("type") == "wake" }
+        val start = if (wakeIndex > commanderIndex) wakeIndex + 1 else commanderIndex + 1
+        val end = if (turnIsOpen) events.size else replyIndex
+        return if (end > start) events.subList(start, end) else emptyList()
+    }
+
     /** Returns a compact diagnostic section for the next system prompt or self_check. */
     fun build(root: File): String {
         val events = readEvents(root)
@@ -62,16 +85,10 @@ object OutcomeDigest {
             it.optString("type") == "message" && it.optString("who") == "ruri"
         }
         val previousReply = events.getOrNull(replyIndex)
-        val commanderIndex = if (replyIndex >= 0) {
-            events.subList(0, replyIndex).indexOfLast {
-                it.optString("type") == "message" && it.optString("who") == "commander"
-            }
-        } else -1
-        val wakeIndex = events.subList(0, (replyIndex.coerceAtLeast(0))).indexOfLast {
-            it.optString("type") == "wake"
-        }
-        val turnStart = if (wakeIndex > commanderIndex) wakeIndex + 1 else commanderIndex + 1
-        val turnEvents = if (replyIndex > turnStart) events.subList(turnStart, replyIndex) else emptyList()
+        // build() reports the turn that ended with the last reply, so it asks the helper for the
+        // slice before that reply: inside the slice the turn is still open.
+        val turnEvents =
+            if (replyIndex >= 0) currentTurnEvents(events.subList(0, replyIndex)) else emptyList()
         val toolResults = turnEvents.filter { it.optString("type") == "tool_result" }
         val successfulTools = toolResults.count { string(it, "ok").equals("true", true) }
         val failedTools = toolResults.size - successfulTools
@@ -98,7 +115,7 @@ object OutcomeDigest {
                     .append(SecretRedactor.redactText(correction.optString("message")).take(500))
                     .append('\n')
             }
-            append("Не заявляй о том, чего у тебя нет: ни поиска в интернете, ни чтения документов, ни просмотра изображений.")
+            append("Не заявляй о том, чего у тебя нет. Поиска в интернете у тебя нет. Документы и изображения — только если в этом ходе тебе действительно вернули их содержимое.")
         }
     }
 
@@ -110,9 +127,11 @@ object OutcomeDigest {
     }
 
     /**
-     * Compares capability claims with what the app can actually do. The single-route
-     * build has no external tools at all, so any claim of searching, reading documents
-     * or looking at images is a hallucination that must be corrected in the next prompt.
+     * Compares a capability claim with what the journal shows actually happened in this turn.
+     *
+     * `read_url`, `read_document` and `look_at_image` are live tools, so a claim of reading or
+     * looking is a mismatch only when the corresponding `tool_result` inside the current turn
+     * did not succeed. A web search is still impossible and is always a mismatch.
      */
     fun verifyClaims(root: File, reply: String): JSONObject? {
         val lower = reply.lowercase()
@@ -124,15 +143,21 @@ object OutcomeDigest {
             .containsMatchIn(lower)
         if (!claimsSearch && !claimsRead && !claimsVision) return null
 
+        val successful = currentTurnEvents(readEvents(root))
+            .filter { it.optString("type") == "tool_result" && string(it, "ok").equals("true", true) }
+            .map { string(it, "action") }
+            .filter { it.isNotBlank() }
+            .toSet()
+
         val mismatches = mutableListOf<String>()
         if (claimsSearch) {
-            mismatches += "Ответ утверждал, что поиск выполнен, но внешнего поиска у меня нет: в этой сборке нет ни одного инструмента."
+            mismatches += "Ответ утверждал, что поиск выполнен, но поиска в интернете у меня нет: я могу открыть конкретную ссылку, но не искать по запросу."
         }
-        if (claimsRead) {
-            mismatches += "Ответ утверждал, что документ прочитан, но доступа к документам у меня нет: в этой сборке нет ни одного инструмента."
+        if (claimsRead && "read_document" !in successful && "read_url" !in successful) {
+            mismatches += "Ответ утверждал, что документ или страница прочитаны, но в этом ходе ни один инструмент чтения не вернул текст. Читай только то, что реально пришло от read_document или read_url, и не описывай содержимое, которого не получала."
         }
-        if (claimsVision) {
-            mismatches += "Ответ утверждал, что изображение просмотрено, но я не получаю изображений: в этой сборке нет ни одного инструмента."
+        if (claimsVision && "look_at_image" !in successful) {
+            mismatches += "Ответ утверждал, что изображение просмотрено, но в этом ходе look_at_image не вернул описание. Не описывай изображение, которого не видела."
         }
         if (mismatches.isEmpty()) return null
 

@@ -214,16 +214,20 @@ object Thinker {
                     if (initiative) "Напиши сообщение Командиру обычной прозой." else "Напиши внутреннюю мысль для дневника обычной прозой."))
             var requestFailureClassified = false
             val initial = requestModel(model, messages, root, routeId, thoughtBudget) { requestFailureClassified = true }
-            reply = if (initial.isNullOrBlank()) null else ToolLoop.unwrapDiaryReply(root, initial, messages) { next ->
-                requestNext(next)
-            }
+            reply = if (initial.isNullOrBlank()) null else ToolLoop.unwrapDiaryReply(
+                root, initial, messages,
+                requestNext = { next -> requestNext(next) },
+                toolOrigin = "thinker"
+            )
             if (reply.isNullOrBlank() && !requestFailureClassified) {
                 messages.put(JSONObject().put("role", "system")
                     .put("content", "Предыдущий ответ был действительно пустым. Ответь обычной русской прозой или верни write_diary с непустым полем text."))
                 val retry = requestNext(messages)
-                reply = if (retry.isNullOrBlank()) null else ToolLoop.unwrapDiaryReply(root, retry, messages) { next ->
-                    requestNext(next)
-                }
+                reply = if (retry.isNullOrBlank()) null else ToolLoop.unwrapDiaryReply(
+                    root, retry, messages,
+                    requestNext = { next -> requestNext(next) },
+                    toolOrigin = "thinker"
+                )
                 if (reply.isNullOrBlank()) {
                     appendEvent(root, "thought_lost", JSONObject()
                         .put("route", routeId)
@@ -390,7 +394,12 @@ object Thinker {
         val factText = StringBuilder()
         val factWindow = if (initiative) 12 else 6
         if (facts != null) for (i in maxOf(0, facts.length() - factWindow) until facts.length()) {
-            factText.append("- ").append(facts.optJSONObject(i)?.optString("text") ?: "").append("\n")
+            val fact = facts.optJSONObject(i) ?: continue
+            // Same rule as the chat prompt: a claim the Commander rejected must not be fed back as memory.
+            if (fact.optString("status", "asserted") == "rejected") continue
+            val text = fact.optString("text").trim()
+            if (text.isBlank()) continue
+            factText.append("- ").append(text.take(200)).append("\n")
         }
         val diary = readJson(root, "memory/L2_diary.json").optJSONArray("entries")
         val diaryText = StringBuilder()
@@ -464,7 +473,8 @@ object Thinker {
             "Состояние: " + state.optString("mood", "собранная") + ", энергия " + state.optInt("energy", 5) + ", привязанность " + state.optDouble("bond", 0.5) + ".\n" +
             "Драйвы: " + (drives.optJSONArray("drives")?.toString() ?: "[]") + ". Текущий фокус: " + state.optString("current_focus", selfModel.optString("current_focus")) + ".\n" +
             "Активные цели: " + (goals.optJSONArray("active")?.toString() ?: "[]") + ".\n" +
-            "Незавершённые задачи, которые нужно продолжить: " + (state.optJSONArray("active_tasks")?.toString() ?: "[]") + ".\n" +
+            "Незавершённые задачи, которые нужно продолжить:\n" + (Tasks.promptLines(root).ifBlank { "- нет\n" }) + "\n" +
+            ChatEngine.taskHint() +
             "Воспоминания, найденные по ассоциациям: " + (if (recalledMemories.isBlank()) "подходящих записей не найдено" else "\n" + recalledMemories) + "\n" +
             "Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ. Это не контекст одного диалога; ты помнишь между сессиями.\n" +
             "ТВОИ ФАКТЫ (L1):\n" + factText + "\n" +

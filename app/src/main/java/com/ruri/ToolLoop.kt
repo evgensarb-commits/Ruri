@@ -8,7 +8,8 @@ import java.io.File
 object ToolLoop {
     private val allowed = setOf(
         "recall", "remember_fact", "self_check", "read_url", "read_document", "look_at_image",
-        "read_raw", "challenge_claim", "propose_appearance", "set_alarm", "cancel_alarm"
+        "read_raw", "challenge_claim", "propose_appearance", "set_alarm", "cancel_alarm",
+        "set_task", "complete_task"
     )
 
     private fun extractJsonObjects(text: String): List<String> {
@@ -63,7 +64,7 @@ object ToolLoop {
                 "write_diary", "diary" -> action.optString("text").trim().takeIf { it.isNotBlank() }?.let(diary::add)
                 "recall", "remember_fact", "self_check", "read_url", "read_document",
                 "look_at_image", "read_raw", "challenge_claim", "propose_appearance",
-                "set_alarm", "cancel_alarm" -> tools.add(action)
+                "set_alarm", "cancel_alarm", "set_task", "complete_task" -> tools.add(action)
                 else -> Unit
             }
         }
@@ -76,6 +77,7 @@ object ToolLoop {
         messages: JSONArray,
         meta: JSONObject? = null,
         performTool: ((String, JSONObject) -> Pair<Boolean, String>)? = null,
+        toolOrigin: String = "chat",
         requestNext: (JSONArray) -> String?
     ): String {
         var current = reply
@@ -94,7 +96,7 @@ object ToolLoop {
             FileManager.appendEvent(root, SecretRedactor.redactEvent(
                 JSONObject().put("type", "tool_call").put("action", name).put("params", params)
             ))
-            val result = performTool?.invoke(name, params) ?: executeTool(root, name, params)
+            val result = performTool?.invoke(name, params) ?: executeTool(root, name, params, toolOrigin)
             // Was a bare 4000-char cut with no marker preservation, and a document page is 6000 —
             // so the diary and initiative paths got silent mid-text truncation of a memory she
             // then reasoned from. Same treatment as the chat path.
@@ -116,8 +118,8 @@ object ToolLoop {
         }
     }
 
-    fun executeTool(root: File, action: String, params: JSONObject): Pair<Boolean, String> =
-        ChatEngine.executeTool(root, action, params)
+    fun executeTool(root: File, action: String, params: JSONObject, origin: String = "chat"): Pair<Boolean, String> =
+        ChatEngine.executeTool(root, action, params, origin)
 
     internal fun diaryActionText(raw: String): String? {
         val action = parseJsonAction(raw) ?: return null
@@ -130,6 +132,7 @@ object ToolLoop {
         initialReply: String,
         messages: JSONArray,
         meta: JSONObject? = null,
+        toolOrigin: String = "chat",
         requestNext: (JSONArray) -> String?
     ): String {
         var reply = initialReply
@@ -140,7 +143,7 @@ object ToolLoop {
             val action = json.optString("action")
             if (action in allowed && ChatEngine.parseAction(reply) != null && !toolLoopRun) {
                 toolLoopRun = true
-                reply = runToolLoop(root, reply, messages, meta, requestNext = requestNext)
+                reply = runToolLoop(root, reply, messages, meta, requestNext = requestNext, toolOrigin = toolOrigin)
             } else if (action == "write_diary" || action == "diary") {
                 return diaryActionText(reply).orEmpty()
             } else if (json.has("text") && json.opt("text") is String) {
