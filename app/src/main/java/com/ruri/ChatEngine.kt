@@ -653,10 +653,9 @@ object ChatEngine {
         if (!commanderMessageId.isNullOrBlank() && targetPosition < 0) {
             throw IllegalStateException("Сообщение Командира не найдено в L0; оно осталось в очереди")
         }
-        // Fifteen messages in both modes, as the Commander asked. A scene needs it for body
-        // positions and tempo; an ordinary conversation needs it because six messages is three
-        // exchanges, and he noticed her losing the thread.
-        val historyWindow = 15
+        // Thirty messages in both modes. Fifteen turned out not to be enough for her to hold a
+        // long conversation: a busy afternoon fills the window before the topic comes back.
+        val historyWindow = 30
         val history = (if (targetPosition >= 0) newestFirstHistory.drop(targetPosition) else newestFirstHistory)
             .take(historyWindow).reversed()
         if (history.isEmpty() || history.last().optString("role") != "user") {
@@ -1316,7 +1315,7 @@ object ChatEngine {
         }
     }
 
-    internal fun leanFollowup(messages: JSONArray, keepTurns: Int = 15): JSONArray {
+    internal fun leanFollowup(messages: JSONArray, keepTurns: Int = 30): JSONArray {
         val out = JSONArray()
         if (messages.length() > 0) out.put(messages.optJSONObject(0))
         val extraSystem = mutableListOf<JSONObject>()
