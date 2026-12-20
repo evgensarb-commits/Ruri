@@ -682,6 +682,21 @@ class MainActivity : AppCompatActivity() {
             .put("model", Route.routerAiModelId(filesDir))
             .toString()
 
+        /** Serper search key, stored encrypted in its own slot and never in config.json. */
+        @JavascriptInterface
+        fun setSerperKey(key: String): String {
+            return try {
+                require(key.trim().isNotBlank()) { "Ключ пуст" }
+                SecretStore.setSecret(filesDir, WebSearch.SECRET_SLOT, key.trim())
+                "OK"
+            } catch (e: Exception) { "ERROR: " + (e.message ?: "key save failed") }
+        }
+
+        @JavascriptInterface
+        fun serperKeyState(): String = JSONObject()
+            .put("has_key", WebSearch.hasKey(filesDir))
+            .toString()
+
         /** closerouter.dev model id and key, same slot scheme as routerai. */
         @JavascriptInterface
         fun closeRouterModelId(): String = Route.closeRouterModelId(filesDir)

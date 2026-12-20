@@ -367,6 +367,17 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
       </div>
 
       <div class="card">
+        <span class="card-label">ПОИСК</span>
+        <p class="hint">Веб-поиск по запросу. Ключ хранится в зашифрованном хранилище на телефоне и не попадает ни в конфиг, ни в резервные копии. Без ключа поиск выключен.</p>
+        <label class="field-label" for="serperKeyInput">КЛЮЧ ПОИСКА (SERPER)</label>
+        <input id="serperKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="ключ поиска">
+        <div class="row-actions">
+          <button class="btn ghost" id="saveSerperKey" type="button">Сохранить ключ</button>
+        </div>
+        <div class="inline-status" id="serperKeyStatus"></div>
+      </div>
+
+      <div class="card">
         <span class="card-label">Личность</span>
         <label class="field-label" for="charName">Имя</label>
         <input id="charName" type="text" autocomplete="off" placeholder="Рури">
@@ -1693,6 +1704,28 @@ function saveRouteraiModel(){
   refreshStatus();
 }
 
+function loadSerper(){
+  var data = parseJson(call('serperKeyState', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  if(data.has_key === true){
+    setStatus('serperKeyStatus', 'Ключ поиска сохранён — веб-поиск доступен.', 'good');
+  }else{
+    setStatus('serperKeyStatus', 'Ключ поиска не задан — веб-поиск выключен.', 'bad');
+  }
+}
+
+function saveSerperKey(){
+  var input = $('serperKeyInput');
+  var key = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!key){ setStatus('serperKeyStatus', 'Ключ пуст.', 'bad'); return; }
+  var result = call('setSerperKey', [key], 'ERROR');
+  if(isErr(result)){ setStatus('serperKeyStatus', errText(result), 'bad'); return; }
+  if(input) input.value = '';
+  setStatus('serperKeyStatus', 'Ключ сохранён.', 'good');
+  loadSerper();
+  refreshStatus();
+}
+
 // Whitelist, not a chain of != checks: every new provider used to collapse back to
 // 'free' here because the condition was written per-provider and forgotten.
 var KNOWN_VARIANTS = ['free', 'paid', 'routerai', 'closerouter'];
@@ -2305,6 +2338,7 @@ function refreshSettings(){
   loadModelVariant();
   loadRouterai();
   loadCloseRouter();
+  loadSerper();
   loadCharacter();
   loadBackups();
   loadDocuments();
@@ -2342,6 +2376,7 @@ $('saveRouteraiKey').addEventListener('click', saveRouteraiKey);
 $('saveRouteraiModel').addEventListener('click', saveRouteraiModel);
 $('saveCloseRouterKey').addEventListener('click', saveCloseRouterKey);
 $('saveCloseRouterModel').addEventListener('click', saveCloseRouterModel);
+$('saveSerperKey').addEventListener('click', saveSerperKey);
 
 function showTab(name){
   var key = name || 'chat';

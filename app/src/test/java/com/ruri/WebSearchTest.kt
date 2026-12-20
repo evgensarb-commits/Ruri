@@ -1,0 +1,96 @@
+package com.ruri
+
+import java.io.File
+import java.nio.file.Files
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Web search: parser bounds, loop pass-through, the honest refusal without a key, the encrypted
+ * secret slot and the prompt hint. No test calls the real Serper endpoint.
+ */
+class WebSearchTest {
+    private fun root(prefix: String): File =
+        Files.createTempDirectory("ruri-websearch-$prefix").toFile().also { FileManager.init(it) }
+
+    @Test
+    fun parseActionAcceptsWebSearch() {
+        val ok = ChatEngine.parseAction("""{"action":"web_search","query":"погода","limit":5}""")
+        assertNotNull("a well-formed call is accepted", ok)
+        assertNotNull("limit is optional",
+            ChatEngine.parseAction("""{"action":"web_search","query":"погода"}"""))
+        assertNull("empty query is rejected",
+            ChatEngine.parseAction("""{"action":"web_search","query":"   "}"""))
+        assertNull("query longer than MAX_QUERY is rejected",
+            ChatEngine.parseAction("""{"action":"web_search","query":"${"а".repeat(301)}"}"""))
+        assertNull("limit 0 is rejected",
+            ChatEngine.parseAction("""{"action":"web_search","query":"погода","limit":0}"""))
+        assertNull("limit above MAX_RESULTS is rejected",
+            ChatEngine.parseAction("""{"action":"web_search","query":"погода","limit":11}"""))
+        assertNull("an unknown extra key is rejected",
+            ChatEngine.parseAction("""{"action":"web_search","query":"погода","extra":1}"""))
+    }
+
+    @Test
+    fun toolLoopPassesWebSearchThrough() {
+        val tools = ToolLoop.stripActions("""{"action":"web_search","query":"погода"}""").third
+        assertTrue("stripActions must keep web_search", tools.isNotEmpty())
+        assertTrue(tools.any { it.optString("action") == "web_search" })
+    }
+
+    @Test
+    fun searchWithoutKeyRefusesHonestly() {
+        val dir = root("nokey")
+        try {
+            assertFalse("a fresh root has no search key", WebSearch.hasKey(dir))
+            val (ok, text) = WebSearch.search(dir, "тест")
+            assertFalse("without a key the tool reports failure", ok)
+            assertTrue("the refusal explains the cause: $text", text.contains("не задан"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun secretSlotNeverLeaksIntoConfigOrPlaintextFiles() {
+        val dir = root("secret")
+        try {
+            // A plain JVM has no Android Keystore, so storing may fail; the point of this test is
+            // that whatever happens, the key never reaches a readable file.
+            runCatching { SecretStore.setSecret(dir, WebSearch.SECRET_SLOT, "test-key") }
+
+            val config = File(dir, "core/config.json")
+            assertTrue("config.json is absent or holds no plaintext key",
+                !config.isFile || !config.readText(Charsets.UTF_8).contains("test-key"))
+            for (file in dir.walkTopDown().filter { it.isFile }) {
+                assertFalse("plaintext key leaked into ${file.relativeTo(dir)}",
+                    file.readText(Charsets.UTF_8).contains("test-key"))
+            }
+
+            assertTrue("presence flag and value agree",
+                SecretStore.hasSecret(dir, "serper") ==
+                    SecretStore.secretFor(dir, "serper").isNotBlank())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun searchHintAppearsWhenAskedOrConfigured() {
+        assertTrue("neither asked nor configured: no hint",
+            ChatStyle.webSearchHint("привет", false).isEmpty())
+        val asked = ChatStyle.webSearchHint("найди мне рецепт", false)
+        assertTrue("a search request advertises the tool", asked.isNotEmpty())
+        val configured = ChatStyle.webSearchHint("привет", true)
+        assertTrue("a configured key advertises the tool", configured.isNotEmpty())
+        for (hint in listOf(asked, configured)) {
+            assertTrue("the hint names web_search", hint.contains("web_search"))
+            assertTrue("the hint names read_url", hint.contains("read_url"))
+            assertTrue("the hint shows the JSON shape",
+                hint.contains("""{"action":"web_search","query":"...","limit":8}"""))
+        }
+    }
+}

@@ -226,6 +226,25 @@ object SecretStore {
         runCatching { readSecrets(root).optString(routeId).isNotBlank() }.getOrDefault(false)
     }
 
+    /**
+     * Stores an arbitrary third-party key in the same encrypted map as provider keys.
+     *
+     * Delegates to the provider-key write path so there is one encryption code path; a blank
+     * value removes the slot, exactly like a blank provider key.
+     */
+    fun setSecret(root: File, slot: String, value: String) {
+        setModelKey(root, slot, value)
+    }
+
+    /** Reads a third-party key, or "" when the slot is absent. */
+    fun secretFor(root: File, slot: String): String = synchronized(lock) {
+        if (slot.isBlank()) return@synchronized ""
+        runCatching { readSecrets(root).optString(slot).trim() }.getOrDefault("")
+    }
+
+    /** Whether a third-party key is stored in this slot, without exposing it. */
+    fun hasSecret(root: File, slot: String): Boolean = hasModelKey(root, slot)
+
     fun removeModelKey(root: File, routeId: String) = synchronized(lock) {
         if (routeId.isBlank()) return@synchronized
         try {
