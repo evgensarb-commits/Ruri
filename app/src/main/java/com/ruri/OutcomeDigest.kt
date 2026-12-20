@@ -115,7 +115,7 @@ object OutcomeDigest {
                     .append(SecretRedactor.redactText(correction.optString("message")).take(500))
                     .append('\n')
             }
-            append("Не заявляй о том, чего у тебя нет. Поиска в интернете у тебя нет. Документы и изображения — только если в этом ходе тебе действительно вернули их содержимое.")
+            append("Не заявляй о том, чего у тебя нет. Поиск, чтение документов и просмотр изображений — только если в этом ходе соответствующий инструмент действительно вернул результат.")
         }
     }
 
@@ -129,9 +129,10 @@ object OutcomeDigest {
     /**
      * Compares a capability claim with what the journal shows actually happened in this turn.
      *
-     * `read_url`, `read_document` and `look_at_image` are live tools, so a claim of reading or
-     * looking is a mismatch only when the corresponding `tool_result` inside the current turn
-     * did not succeed. A web search is still impossible and is always a mismatch.
+     * `read_url`, `read_document`, `look_at_image` and `web_search` are live tools, so a claim of
+     * searching, reading or looking is a mismatch only when the corresponding `tool_result`
+     * inside the current turn did not succeed. A successful search is an honest basis for
+     * reporting findings; a failed or absent one is not.
      */
     fun verifyClaims(root: File, reply: String): JSONObject? {
         val lower = reply.lowercase()
@@ -150,8 +151,8 @@ object OutcomeDigest {
             .toSet()
 
         val mismatches = mutableListOf<String>()
-        if (claimsSearch) {
-            mismatches += "Ответ утверждал, что поиск выполнен, но поиска в интернете у меня нет: я могу открыть конкретную ссылку, но не искать по запросу."
+        if (claimsSearch && "web_search" !in successful) {
+            mismatches += "Ответ утверждал, что поиск выполнен, но в этом ходе web_search не вернул результатов. Рассказывай о находках только после успешного поиска и не выдумывай их."
         }
         if (claimsRead && "read_document" !in successful && "read_url" !in successful) {
             mismatches += "Ответ утверждал, что документ или страница прочитаны, но в этом ходе ни один инструмент чтения не вернул текст. Читай только то, что реально пришло от read_document или read_url, и не описывай содержимое, которого не получала."

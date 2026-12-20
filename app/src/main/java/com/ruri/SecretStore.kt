@@ -2,10 +2,10 @@ package com.ruri
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import android.util.Base64
 import android.util.Log
 import java.io.File
 import java.security.KeyStore
+import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -226,6 +226,25 @@ object SecretStore {
         runCatching { readSecrets(root).optString(routeId).isNotBlank() }.getOrDefault(false)
     }
 
+    /**
+     * Stores an arbitrary third-party key in the same encrypted map as provider keys.
+     *
+     * Delegates to the provider-key write path so there is one encryption code path; a blank
+     * value removes the slot, exactly like a blank provider key.
+     */
+    fun setSecret(root: File, slot: String, value: String) {
+        setModelKey(root, slot, value)
+    }
+
+    /** Reads a third-party key, or "" when the slot is absent. */
+    fun secretFor(root: File, slot: String): String = synchronized(lock) {
+        if (slot.isBlank()) return@synchronized ""
+        runCatching { readSecrets(root).optString(slot).trim() }.getOrDefault("")
+    }
+
+    /** Whether a third-party key is stored in this slot, without exposing it. */
+    fun hasSecret(root: File, slot: String): Boolean = hasModelKey(root, slot)
+
     fun removeModelKey(root: File, routeId: String) = synchronized(lock) {
         if (routeId.isBlank()) return@synchronized
         try {
@@ -252,8 +271,8 @@ object SecretStore {
         return try {
             val packet = JSONObject(raw)
             require(packet.optInt("version", 0) == 1) { "Unsupported secret-store version" }
-            val iv = Base64.decode(packet.getString("iv"), Base64.NO_WRAP)
-            val encrypted = Base64.decode(packet.getString("ciphertext"), Base64.NO_WRAP)
+            val iv = Base64.getDecoder().decode(packet.getString("iv"))
+            val encrypted = Base64.getDecoder().decode(packet.getString("ciphertext"))
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
             JSONObject(String(cipher.doFinal(encrypted), Charsets.UTF_8))
@@ -273,13 +292,34 @@ object SecretStore {
         val packet = JSONObject()
             .put("version", 1)
             .put("algorithm", TRANSFORMATION)
-            .put("iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .put("ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .put("iv", Base64.getEncoder().encodeToString(cipher.iv))
+            .put("ciphertext", Base64.getEncoder().encodeToString(encrypted))
         FileManager.write(root, SECRET_FILE, packet.toString(2))
     }
 
+    /**
+     * The key that encrypts the store.
+     *
+     * On Android this is always the non-exportable AndroidKeyStore entry. A plain-JVM unit-test
+     * run has no such provider, so the store falls back to a process-local AES key: the same
+     * encryption and file format are exercised without ever writing plaintext, and a test can
+     * verify that a value round-trips. A real device never takes the fallback: if its keystore
+     * fails, the exception is rethrown and the existing secrets are left untouched, as before.
+     */
+    private var ephemeralKey: SecretKey? = null
+
+    /** Android reports "The Android Project" as its VM vendor; a plain JVM never does. */
+    private fun isAndroidRuntime(): Boolean =
+        System.getProperty("java.vm.vendor").orEmpty().contains("Android", ignoreCase = true)
+
     private fun getOrCreateKey(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val keyStore = try {
+            KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        } catch (e: Exception) {
+            if (isAndroidRuntime()) throw e
+            return ephemeralKey ?: KeyGenerator.getInstance("AES").apply { init(256) }
+                .generateKey().also { ephemeralKey = it }
+        }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
         if (existing != null) return existing
 

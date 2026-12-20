@@ -273,12 +273,17 @@ class FullMemoryGuardTest {
             val messages = ChatEngine.buildMessages(dir, "c1")
             assertTrue(ChatEngine.hasFullMemoryContext(messages))
             val prompt = messages.getJSONObject(0).optString("content")
-            // Removed organs must stay removed, and a tool that was not offered on this turn must
-            // not be named either. read_url is advertised only when the Commander pastes a link.
+            // Removed organs must stay removed.
             for (removed in listOf("\"action\":\"search\"", "read_shelf", "list_shelf")) {
                 assertFalse("prompt must not advertise $removed", prompt.contains(removed))
             }
-            assertFalse("an unoffered tool must not be named", prompt.contains("read_url"))
+            // An unoffered tool must not be advertised. The architecture section now names
+            // read_url and web_search as facts about her body, so the guard checks the call
+            // example, not a mention in self-description: read_url is only offered with a link.
+            assertFalse("an unoffered read_url must not be offered",
+                prompt.contains("{\"action\":\"read_url\""))
+            assertFalse("no web_search example without a request or a key",
+                prompt.contains("{\"action\":\"web_search\""))
         } finally { dir.deleteRecursively() }
     }
 }
@@ -420,8 +425,8 @@ class UiBridgeContractTest {
     @Test fun uiIsAMessengerWithoutTheRemovedFeatures() {
         val html = html()
         assertTrue(html.isNotBlank())
-        // Vision is a live capability again, so it is no longer in this list.
-        for (removed in listOf("МАРШРУТЫ", "ПОЛКА", "ROUTERAPI", "shelf", "serper", "searxng")) {
+        // Vision and web search are live capabilities again, so they are no longer in this list.
+        for (removed in listOf("МАРШРУТЫ", "ПОЛКА", "ROUTERAPI", "shelf", "searxng")) {
             assertFalse("UI must not mention $removed", html.contains(removed, ignoreCase = true))
         }
         // The three panes of the down-graded app.
@@ -505,13 +510,10 @@ class UiBridgeContractTest {
 
 class RemovedModulesGoneTest {
     @Test fun sourceTreeHasNoRetiredFeatureFiles() {
-        // UrlReader is deliberately absent from this list: page reading came back as a
-        // Commander-gated tool (see WebReadToolTest). Search engines, shelves and vision
-        // remain removed.
-        // Vision and UrlReader came back as Commander-gated tools; their own behaviour is
-        // covered by VisionCapabilityTest and WebReadToolTest. Search engines, shelves and the
-        // old routing layer stay removed.
-        for (name in listOf("ShelfWatcher.kt", "WebSearch.kt", "SearchRouter.kt",
+        // UrlReader and WebSearch are deliberately absent from this list: page reading and web
+        // search are live Commander-gated tools now (see WebReadToolTest and WebSearchTest).
+        // Shelves, the old search router and the old routing layer stay removed.
+        for (name in listOf("ShelfWatcher.kt", "SearchRouter.kt",
             "FreeModelRouter.kt", "Probe.kt", "RouterAPIMigration.kt")) {
             val file = File("app/src/main/java/com/ruri/$name")
             val alt = File("src/main/java/com/ruri/$name")

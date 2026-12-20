@@ -12,8 +12,9 @@ import org.junit.Test
 
 /**
  * [OutcomeDigest.verifyClaims] must compare a capability claim with what the journal shows
- * actually happened in the current turn. Reading and vision are live tools now, so an honest
- * report of using them is not a lie; a web search is still impossible and always a mismatch.
+ * actually happened in the current turn. Search, reading and vision are live tools now, so an
+ * honest report of using them is not a lie; the same claim without a successful tool result
+ * inside the turn is a mismatch.
  */
 class OutcomeDigestClaimsTest {
     private fun root(prefix: String): File =
@@ -125,7 +126,7 @@ class OutcomeDigestClaimsTest {
     }
 
     @Test
-    fun searchIsAlwaysAMismatch() {
+    fun searchWithoutTheToolIsAMismatch() {
         val root = root("search")
         try {
             FileManager.init(root)
@@ -133,7 +134,50 @@ class OutcomeDigestClaimsTest {
 
             val result = OutcomeDigest.verifyClaims(root, "Я поискала в интернете и нашла статью.")
 
-            assertNotNull("there is no web search, so the claim is always a mismatch", result)
+            assertNotNull("no web_search result exists in this turn, so the claim is a mismatch", result)
+            val claims = result!!.getJSONArray("claims")
+            assertEquals(1, claims.length())
+            assertEquals("search", claims.getString(0))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun honestSearchIsNotAMismatch() {
+        val root = root("honest-search")
+        try {
+            FileManager.init(root)
+            commander(root, "Найди свежие новости про Марс")
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "tool_call").put("action", "web_search")
+                .put("params", JSONObject().put("query", "Марс").put("limit", 8)))
+            toolResult(root, "web_search", true)
+
+            val result = OutcomeDigest.verifyClaims(root, "Я поискала в интернете и нашла статью.")
+
+            assertNull("a successful web_search excuses the claim", result)
+            assertFalse("no correction is stored", l4(root).has("pending_correction"))
+            assertTrue("no claim_mismatch event is written",
+                journal(root).none { it.contains("claim_mismatch") })
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedSearchIsAMismatch() {
+        val root = root("failed-search")
+        try {
+            FileManager.init(root)
+            commander(root, "Найди свежие новости про Марс")
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "tool_result").put("action", "web_search").put("ok", false)
+                .put("text", "Поиск не сработал: HTTP 503"))
+
+            val result = OutcomeDigest.verifyClaims(root, "Я поискала в интернете и нашла статью.")
+
+            assertNotNull("a failed search does not excuse the claim", result)
             val claims = result!!.getJSONArray("claims")
             assertEquals(1, claims.length())
             assertEquals("search", claims.getString(0))

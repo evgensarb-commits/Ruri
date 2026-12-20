@@ -583,6 +583,7 @@ object ChatEngine {
                 ChatStyle.replyBudget(root, commanderText)
             ) +
             ChatStyle.webReadHint(commanderText) +
+            ChatStyle.webSearchHint(commanderText, WebSearch.hasKey(root)) +
             ChatStyle.alarmHint(commanderText) +
             // Only documents here: images are advertised separately, and mixing them meant a
             // markdown file could be listed as a document while an image was not.
@@ -982,6 +983,7 @@ object ChatEngine {
             "challenge_claim" -> setOf("action", "store", "claim_id", "reason")
             "propose_appearance" -> setOf("action", "field", "value", "reason", "source_ids")
             "read_url" -> setOf("action", "url")
+            "web_search" -> setOf("action", "query", "limit")
             "read_document" -> setOf("action", "name", "page")
             "look_at_image" -> setOf("action", "name")
             "set_alarm" -> setOf("action", "at", "label", "kind")
@@ -1024,6 +1026,10 @@ object ChatEngine {
                 if (url.length > 2048) return null
                 if (!Regex("(?i)^https?://").containsMatchIn(url)) return null
                 if (UrlReader.isDeniedUrl(url)) return null
+            }
+            "web_search" -> {
+                if (action.optString("query").trim().length !in 1..WebSearch.MAX_QUERY) return null
+                if (action.has("limit") && action.optInt("limit", 0) !in 1..WebSearch.MAX_RESULTS) return null
             }
             "read_document" -> {
                 if (action.optString("name").isBlank() || action.optString("name").length > 160) return null
@@ -1159,6 +1165,7 @@ object ChatEngine {
                     val (ok, text) = UrlReader.read(root, params.optString("url"))
                     ok to text
                 }
+                "web_search" -> WebSearch.search(root, params.optString("query"), params.optInt("limit", 8))
                 "read_document" -> {
                     // Read the whole document unless a specific page was requested. Asking her to
                     // page manually meant long files were never actually read.
