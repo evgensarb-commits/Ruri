@@ -487,9 +487,10 @@ object ChatEngine {
     /**
      * Builds the provider context: identity, emotions and the four memory layers.
      *
-     * No tool protocol is advertised here on purpose: the app has no search, shelf or vision
-     * executor any more, so telling the model about JSON actions would only make it emit
-     * actions nobody runs.
+     * The tool protocol is advertised through the [ChatStyle] sections added to the system prompt
+     * and through [taskHint] below. Every action named there has a live executor: page reading
+     * (`read_url`), documents (`read_document`), images (`look_at_image`), alarms (`set_alarm`,
+     * `cancel_alarm`) and the task list (`set_task`, `complete_task`), plus her own memory tools.
      */
     internal fun buildMessages(
         root: File,
@@ -570,10 +571,11 @@ object ChatEngine {
             "Заряд батареи телефона прямо сейчас: $batteryPercent%. " +
             DeviceSensors.timeContext() + " " +
             "Активные цели: ${goals.optJSONArray("active") ?: JSONArray()}. " +
-            "Незавершённые задачи: ${state.optJSONArray("active_tasks") ?: JSONArray()}. " +
+            "Незавершённые задачи:\n" + (Tasks.promptLines(root).ifBlank { "- нет\n" }) +
             ChatStyle.architectureSection() +
             ChatStyle.appearanceForMode(root) +
             ChatStyle.memorySelfServiceSection() +
+            taskHint() +
             ChatStyle.pendingInsightsSection(root) +
             // The ceiling goes into the prompt so she knows her room and decides the length.
             ChatStyle.chatDirective(
@@ -984,6 +986,8 @@ object ChatEngine {
             "look_at_image" -> setOf("action", "name")
             "set_alarm" -> setOf("action", "at", "label", "kind")
             "cancel_alarm" -> setOf("action", "id")
+            "set_task" -> setOf("action", "text", "source_ids")
+            "complete_task" -> setOf("action", "id")
             else -> return null
         }
         val keys = action.keys()
@@ -1040,13 +1044,22 @@ object ChatEngine {
             "cancel_alarm" -> {
                 if (action.optString("id").isBlank() || action.optString("id").length > 120) return null
             }
+            "set_task" -> {
+                // Same text bounds as the store enforces, checked here so a bad call is rejected
+                // as an action rather than executed and refused afterwards.
+                if (action.optString("text").trim().length !in 3..Tasks.MAX_TEXT) return null
+            }
+            "complete_task" -> {
+                val id = action.optString("id").trim()
+                if (id.isBlank() || id.length > 200) return null
+            }
             "self_check" -> Unit
         }
         return action
     }
 
 
-    internal fun executeTool(root: File, action: String, params: JSONObject): Pair<Boolean, String> {
+    internal fun executeTool(root: File, action: String, params: JSONObject, origin: String = "chat"): Pair<Boolean, String> {
         return try {
             when (action) {
                 "recall" -> true to SecretRedactor.redactText(
@@ -1194,6 +1207,20 @@ object ChatEngine {
                     params.optString("kind")
                 )
                 "cancel_alarm" -> cancelAlarm(root, params.optString("id"))
+                "set_task" -> {
+                    val sources = ArrayList<String>()
+                    when (val raw = params.opt("source_ids")) {
+                        is JSONArray -> for (i in 0 until raw.length()) sources.add(raw.optString(i))
+                        is String -> raw.split(',').map { it.trim() }
+                            .filter { it.isNotEmpty() }.forEach { sources.add(it) }
+                    }
+                    val result = Tasks.add(root, params.optString("text"), origin, sources)
+                    result.ok to SecretRedactor.redactText(result.message)
+                }
+                "complete_task" -> {
+                    val result = Tasks.complete(root, params.optString("id"))
+                    result.ok to SecretRedactor.redactText(result.message)
+                }
                 else -> false to "Неизвестное действие"
             }
         } catch (e: Exception) {
@@ -1548,6 +1575,15 @@ object ChatEngine {
                 "чтобы не противоречить себе и не переспрашивать.\n$listed\n"
         }.getOrDefault("")
     }
+
+    /** Tool contract for her task list. Always present: tasks are not tied to a single Commander phrase. */
+    internal fun taskHint(): String =
+        "ТВОИ ЗАДАЧИ. Ты можешь вести список дел — своих и тех, что поручил Командир.\n" +
+        "Добавить задачу: {\"action\":\"set_task\",\"text\":\"...\",\"source_ids\":[\"<id события>\"]}\n" +
+        "Закрыть задачу: {\"action\":\"complete_task\",\"id\":\"<id из ответа инструмента или текст задачи>\"}\n" +
+        "Ставь задачу, когда Командир просит что-то не забыть или когда сама решила, что что-то нужно сделать. " +
+        "Не выдумывай задачи, которых тебе не поручали и которые ты не решала ставить. " +
+        "Закрывай задачу, когда она выполнена или когда Командир сказал, что она больше не нужна.\n"
 
     private fun readJson(root: File, path: String): JSONObject =
         try { JSONObject(FileManager.read(root, path)) } catch (_: Exception) { JSONObject() }

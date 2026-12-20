@@ -1,0 +1,235 @@
+package com.ruri
+
+import java.io.File
+import java.nio.file.Files
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The task tools, from the parser through both prompt paths.
+ *
+ * `set_task` / `complete_task` are the only way she writes her task list, and the list has one
+ * owner (`memory/goals.json`). These tests pin the contract, the origin recorded for the chat and
+ * the autonomous path, what the two prompts actually say, and the rejected-fact rule.
+ */
+class TaskToolsTest {
+    private fun root(prefix: String): File =
+        Files.createTempDirectory("ruri-task-tools-$prefix").toFile()
+
+    /** buildMessages needs a real dialogue turn; the task lines are checked in its system prompt. */
+    private fun commanderMessage(root: File, text: String = "Привет") {
+        FileManager.appendEvent(
+            root,
+            JSONObject().put("type", "message").put("who", "commander")
+                .put("text", text).put("ts", System.currentTimeMillis())
+        )
+    }
+
+    private fun systemPrompt(root: File): String =
+        ChatEngine.buildMessages(root, null, 80).getJSONObject(0).optString("content")
+
+    @Test
+    fun parseActionAcceptsTheTaskTools() {
+        assertNotNull(
+            ChatEngine.parseAction("""{"action":"set_task","text":"Купить хлеб"}""")
+        )
+        assertNull(
+            "a two-character task is refused like the store refuses it",
+            ChatEngine.parseAction("""{"action":"set_task","text":"ab"}""")
+        )
+        assertNull(
+            "an unknown key is refused",
+            ChatEngine.parseAction("""{"action":"set_task","text":"Купить хлеб","priority":1}""")
+        )
+        assertNotNull(
+            ChatEngine.parseAction("""{"action":"complete_task","id":"task-1"}""")
+        )
+        assertNull(
+            "closing a task needs its id",
+            ChatEngine.parseAction("""{"action":"complete_task"}""")
+        )
+    }
+
+    @Test
+    fun toolLoopPassesTheTaskToolsThrough() {
+        assertTrue(
+            ToolLoop.stripActions("""{"action":"set_task","text":"Купить хлеб"}""").third.isNotEmpty()
+        )
+        assertTrue(
+            ToolLoop.stripActions("""{"action":"complete_task","id":"task-1"}""").third.isNotEmpty()
+        )
+    }
+
+    @Test
+    fun executeToolSetsAndCompletesATask() {
+        val root = root("execute")
+        try {
+            FileManager.init(root)
+
+            val added = ChatEngine.executeTool(root, "set_task", JSONObject().put("text", "Позвонить маме"))
+
+            assertTrue(added.second, added.first)
+            val tasks = Tasks.active(root)
+            assertEquals(1, tasks.size)
+            assertEquals("Позвонить маме", tasks[0].text)
+            assertEquals("chat", tasks[0].origin)
+
+            val completed = ChatEngine.executeTool(root, "complete_task", JSONObject().put("id", tasks[0].id))
+
+            assertTrue(completed.second, completed.first)
+            assertTrue(Tasks.active(root).isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun autonomousTaskRecordsItsOrigin() {
+        val root = root("origin")
+        try {
+            FileManager.init(root)
+
+            val added = ChatEngine.executeTool(
+                root, "set_task", JSONObject().put("text", "Проверить дневник"), origin = "thinker"
+            )
+
+            assertTrue(added.second, added.first)
+            val task = Tasks.active(root).single()
+            assertEquals("thinker", task.origin)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun chatPromptShowsTasksFromTheStore() {
+        val root = root("prompt")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+            assertTrue(Tasks.add(root, "Оплатить счёт за свет", "chat").ok)
+
+            val system = systemPrompt(root)
+
+            assertTrue(system, system.contains("Оплатить счёт за свет"))
+            assertTrue("the task tools must be advertised", system.contains("ТВОИ ЗАДАЧИ"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun chatPromptSaysNoTasksWhenStoreIsEmpty() {
+        val root = root("empty")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+
+            val system = systemPrompt(root)
+
+            assertTrue(system, system.contains("Незавершённые задачи:"))
+            assertTrue(system, system.contains("Незавершённые задачи:\n- нет"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun chatPromptNeverShowsTasksFromL4() {
+        val root = root("l4")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+            // The old copy is gone; a stale L4 task must not resurface as a second source.
+            FileManager.updateL4State(root) { state ->
+                state.put("active_tasks", JSONArray().put(
+                    JSONObject().put("id", "l4-only-task").put("text", "Задача только из L4")
+                ))
+            }
+
+            val system = systemPrompt(root)
+
+            assertFalse("tasks live only in memory/goals.json", system.contains("Задача только из L4"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun thinkerPromptSkipsRejectedFacts() {
+        val source = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("Thinker.kt must be readable", source.isNotBlank())
+
+        val prompt = source.substringAfter("private fun buildPrompt")
+            .substringBefore("\n    private fun requestModel")
+        assertTrue("the fact loop must be found", prompt.contains("factText.append"))
+
+        val rejected = prompt.indexOf("== \"rejected\"")
+        assertTrue("rejected facts are filtered", rejected >= 0)
+        val continueAt = prompt.indexOf("continue", rejected)
+        assertTrue("a rejected fact is skipped", continueAt > rejected)
+        val appendAt = prompt.indexOf("factText.append")
+        assertTrue("the skip happens before the fact reaches the prompt", continueAt < appendAt)
+        assertFalse(
+            "challenged claims stay visible, exactly like in the chat prompt",
+            prompt.contains("== \"challenged\"")
+        )
+    }
+
+    @Test
+    fun thinkerPassesItsOriginIntoTheToolLoop() {
+        val source = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        val calls = Regex("ToolLoop\\.unwrapDiaryReply\\(").findAll(source).toList()
+        assertEquals("both autonomous paths are checked", 2, calls.size)
+        for (call in calls) {
+            val site = source.substring(call.range.first, minOf(source.length, call.range.first + 400))
+            assertTrue("each call names the autonomous origin: $site", site.contains("toolOrigin = \"thinker\""))
+        }
+    }
+
+    @Test
+    fun taskHintIsValidJsonInside() {
+        val hint = ChatEngine.taskHint()
+
+        // Simple brace scanner, the same shape as ToolLoop.extractJsonObjects: every advertised
+        // example must be a real JSON object, otherwise the model cannot copy it.
+        val objects = ArrayList<String>()
+        var i = 0
+        while (i < hint.length) {
+            if (hint[i] != '{') { i++; continue }
+            var depth = 0
+            var j = i
+            var inString = false
+            var escaped = false
+            while (j < hint.length) {
+                val c = hint[j]
+                if (inString) {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == '"') inString = false
+                } else when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) break
+                    }
+                }
+                j++
+            }
+            assertTrue("the hint has an unclosed JSON example", j < hint.length)
+            objects.add(hint.substring(i, j + 1))
+            i = j + 1
+        }
+
+        assertEquals("exactly the add and the close examples", 2, objects.size)
+        val actions = objects.map { JSONObject(it).optString("action") }
+        assertEquals(listOf("set_task", "complete_task"), actions)
+    }
+}

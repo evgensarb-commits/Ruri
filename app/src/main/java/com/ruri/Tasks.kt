@@ -162,7 +162,7 @@ object Tasks {
         var removed = false
         for (i in 0 until activeTasks.length()) {
             val item = activeTasks.optJSONObject(i) ?: continue
-            if (!removed && item === target) {
+            if (!removed && item.optString("id") == targetId) {
                 removed = true
                 continue
             }

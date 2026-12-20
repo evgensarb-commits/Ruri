@@ -94,7 +94,7 @@ class LifeStateRecoveryTest {
     }
 
     @Test
-    fun damagedL4RestoresActiveTasksFromDurableGoalStore() {
+    fun damagedL4DoesNotCopyTasksFromTheGoalStore() {
         val goals = JSONObject()
             .put("schema_version", 2)
             .put("active", JSONArray().put(JSONObject().put("id", "project-ruri")))
@@ -112,12 +112,21 @@ class LifeStateRecoveryTest {
         FileManager.write(root, "memory/goals.json", goals.toString(2))
 
         val recovered = LifeStateEngine.recoverStateFromHistory(root, "{damaged")
-        val tasks = recovered.optJSONArray("active_tasks") ?: JSONArray()
 
-        assertEquals(1, tasks.length())
-        assertEquals("task-memory-audit", tasks.getJSONObject(0).optString("id"))
-        assertEquals("in_progress", tasks.getJSONObject(0).optString("status"))
-        assertEquals(1, recovered.optJSONArray("active_goals")?.length())
+        // Tasks and goals have exactly one owner, memory/goals.json. L4 used to receive a copy of
+        // both, which made "what is still open" answerable in two places that could disagree.
+        assertFalse("L4 must not carry a second copy of the tasks", recovered.has("active_tasks"))
+        assertFalse("nor of the goals", recovered.has("active_goals"))
+
+        // Dropping the copy must not lose the data: the durable store is intact and still the
+        // only place the tasks live.
+        val stored = JSONObject(FileManager.read(root, "memory/goals.json"))
+        assertEquals(1, stored.getJSONArray("active_tasks").length())
+        assertEquals(
+            "task-memory-audit",
+            stored.getJSONArray("active_tasks").getJSONObject(0).optString("id")
+        )
+        assertEquals(1, stored.getJSONArray("active").length())
     }
 
     @Test
@@ -162,7 +171,8 @@ class LifeStateRecoveryTest {
 
         assertEquals(firstTs + 1000L, recovered.optLong("last_seen_commander"))
         assertEquals(0L, recovered.optLong("last_processed_event_offset"))
-        assertEquals(1, recovered.optJSONArray("active_goals")?.length())
+        assertFalse(recovered.has("active_goals"))
+        assertFalse(recovered.has("active_tasks"))
         assertTrue(recovered.optString("current_focus").contains("Восстановление"))
         assertEquals(damaged, File(root, "backup").listFiles()
             ?.firstOrNull { it.name.startsWith("memory_L4_state.json.corrupt_") }

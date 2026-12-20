@@ -190,6 +190,32 @@ class TasksTest {
     }
 
     @Test
+    fun completingATaskKeepsTheOtherTasksInOrder() {
+        val root = root("order")
+        try {
+            FileManager.init(root)
+            // Explicit clocks: "newest first" must be deterministic, not decided by the millisecond
+            // the three calls happened to land in.
+            assertTrue(Tasks.add(root, "первая", "chat", now = 1_000L).ok)
+            assertTrue(Tasks.add(root, "вторая", "chat", now = 2_000L).ok)
+            assertTrue(Tasks.add(root, "третья", "chat", now = 3_000L).ok)
+            val middle = Tasks.active(root).first { it.text == "вторая" }
+
+            val completed = Tasks.complete(root, middle.id)
+
+            assertTrue(completed.message, completed.ok)
+            // The two survivors keep the same relative order as before the removal.
+            assertEquals(listOf("третья", "первая"), Tasks.active(root).map { it.text })
+            val saved = store(root)
+            assertEquals(2, saved.getJSONArray("active_tasks").length())
+            assertEquals(1, saved.getJSONArray("completed_tasks").length())
+            assertEquals("вторая", saved.getJSONArray("completed_tasks").getJSONObject(0).optString("text"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun completeByUniqueTextAndAmbiguity() {
         val root = root("resolve")
         try {
