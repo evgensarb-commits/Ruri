@@ -1,0 +1,2662 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08090d">
+<title>Рури</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --bg:#08090d;
+  --bg-2:#0b0d13;
+  --panel:#11141b;
+  --panel-2:#161a23;
+  --line:#232a36;
+  --line-soft:#1a202a;
+  --text:#eaeef6;
+  --text-2:#c3cad8;
+  --muted:#7b8494;
+  --accent:#a78bfa;
+  --accent-soft:rgba(167,139,250,.14);
+  --ok:#4ade80;
+  --bad:#f87171;
+  --warn:#fbbf24;
+  --r:16px;
+  --shadow:0 12px 30px rgba(0,0,0,.38);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+}
+html,body{height:100%}
+body{
+  margin:0;
+  background-color:var(--bg);
+  background-image:radial-gradient(120% 70% at 50% -10%,rgba(124,102,240,.18),rgba(8,9,13,0) 62%);
+  background-repeat:no-repeat;
+  color:var(--text);
+  font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+}
+[hidden]{display:none!important}
+button,input,select,textarea{font-family:inherit}
+.app{position:relative;display:flex;flex-direction:column;height:100%;height:100dvh;overflow:hidden}
+
+/* ---------- panes / tabs ---------- */
+.pane{display:none;flex:1;min-height:0;flex-direction:column}
+.pane.on{display:flex;animation:paneIn .22s ease both}
+@keyframes paneIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+
+.topbar{display:flex;align-items:center;flex:0 0 auto;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:rgba(9,11,16,.94);border-bottom:1px solid var(--line-soft)}
+.topbar-main{flex:1;min-width:0}
+.topbar-title{font:700 13px/1.2 var(--mono);letter-spacing:.22em;color:var(--text)}
+.topbar-sub{margin-top:5px;font:400 11px/1.3 var(--mono);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.avatar{width:38px;height:38px;flex:0 0 auto;margin-right:12px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 15px/1 var(--mono);color:#0b0713;background:linear-gradient(150deg,#cbb8ff,#8f76f5);box-shadow:0 6px 18px rgba(124,102,240,.4)}
+.icon{width:38px;height:38px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel-2);color:var(--text-2);border-radius:12px;-webkit-tap-highlight-color:transparent;transition:transform .12s ease,background .2s ease,border-color .2s ease,color .2s ease}
+.icon svg{width:17px;height:17px}
+.autobio-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.autobio-head .inline-status{margin:0;flex:1 1 auto}
+.journal-expand{cursor:pointer}
+.journal-details{margin:8px 0 0;padding:10px;background:#05070c;border:1px solid var(--line-soft);border-radius:8px;color:#9fb3d1;font:11px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:280px;overflow:auto}
+.doc-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line-soft)}
+.doc-name{flex:1 1 auto;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+.doc-del{flex:0 0 auto}
+.mood-line{font-size:14px;color:var(--text);margin-bottom:12px}
+.mood-row{display:flex;align-items:center;gap:10px;margin:7px 0}
+.mood-name{flex:0 0 96px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.mood-bar{flex:1 1 auto;height:8px;border-radius:6px;background:var(--panel-2);overflow:hidden}
+.mood-fill{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--accent),#f0abfc)}
+.mood-value{flex:0 0 30px;text-align:right;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums}
+.self-block{margin:10px 0}
+.self-title{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px}
+.self-list{margin:0;padding-left:18px;color:var(--text-2);font-size:14px;line-height:1.55}
+.style-toggle{width:auto;min-width:38px;padding:0 9px;font-size:12px;font-weight:700;letter-spacing:.06em}
+.style-toggle.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.style-toggle:active{transform:scale(.94)}
+.icon:active{transform:scale(.94);background:#1c2230;color:var(--accent)}
+.icon:disabled{opacity:.5;transform:none}
+
+.tabbar{display:flex;flex:0 0 auto;background:rgba(9,11,16,.97);border-top:1px solid var(--line-soft);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:7px 4px;border:0;background:transparent;color:var(--muted);border-radius:14px;-webkit-tap-highlight-color:transparent;transition:color .2s ease,background .2s ease,transform .12s ease}
+.tab svg{width:20px;height:20px;margin-bottom:4px}
+.tab-label{font:700 9.5px/1 var(--mono);letter-spacing:.14em}
+.tab.on{color:var(--text);background:rgba(167,139,250,.1)}
+.tab.on svg{color:var(--accent)}
+.tab:active{transform:scale(.95)}
+
+/* ---------- chat ---------- */
+.queue{display:flex;align-items:center;flex:0 0 auto;padding:7px 16px;background:rgba(124,102,240,.1);border-bottom:1px solid var(--line-soft);font:400 11px/1.35 var(--mono);color:var(--text-2)}
+.queue-dot{width:6px;height:6px;flex:0 0 auto;margin-right:8px;border-radius:50%;background:var(--accent);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
+.queue-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.feed{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:16px 14px 6px;display:flex;flex-direction:column}
+.messages{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+
+.msg{display:flex;flex-direction:column;max-width:84%;margin-bottom:10px;position:relative}
+.msg.her{align-self:flex-start;align-items:flex-start;margin-right:auto}
+.msg.mine{align-self:flex-end;align-items:flex-end;margin-left:auto}
+.msg.rise{animation:rise .3s cubic-bezier(.22,.8,.32,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+.bubble{max-width:100%;padding:11px 14px;border-radius:18px;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-wrap:break-word;-webkit-user-select:text;user-select:text}
+.msg.her .bubble{background:var(--panel-2);border:1px solid var(--line-soft);border-bottom-left-radius:6px;color:var(--text)}
+.msg.mine .bubble{background:linear-gradient(158deg,#7261ec,#4b39c9);border:1px solid rgba(167,139,250,.5);border-bottom-right-radius:6px;color:#f6f4ff;box-shadow:0 8px 20px rgba(76,58,200,.34)}
+.msg.sel .bubble{outline:1px solid rgba(167,139,250,.7)}
+.msg.focus .bubble{box-shadow:0 0 0 2px rgba(167,139,250,.6),0 0 26px rgba(124,102,240,.36);animation:focusPulse 1.1s ease-in-out 2}
+@keyframes focusPulse{0%,100%{opacity:1}50%{opacity:.72}}
+
+.meta{display:flex;align-items:center;height:16px;margin-top:4px;padding:0 4px;font:400 10px/1 var(--mono);color:var(--muted);letter-spacing:.04em}
+.meta>*+*{margin-left:6px}
+.tick{color:var(--accent);letter-spacing:-.12em}
+.tick.read{color:#8ee6a8}
+/* Copy sits next to delete; both are quiet until the bubble is touched. */
+.copy{background:none;border:0;color:var(--text-dim);font:inherit;font-size:13px;line-height:1;
+  padding:2px 4px;margin:0 2px;cursor:pointer;opacity:.55;transition:opacity .15s,color .15s}
+.copy:hover,.copy:active{opacity:1;color:var(--text)}
+.copy.copied{opacity:1;color:var(--good,#7ee787)}
+.del{width:20px;height:20px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);color:var(--text-2);border-radius:50%;font:600 13px/1 var(--mono);opacity:0;pointer-events:none;transform:scale(.85);-webkit-tap-highlight-color:transparent;transition:opacity .18s ease,transform .12s ease,background .2s ease,color .2s ease,border-color .2s ease}
+.msg.sel .del{opacity:1;pointer-events:auto;transform:scale(1)}
+.del:active{transform:scale(.9);color:var(--bad);border-color:rgba(248,113,113,.5)}
+
+.msg.typing .bubble{display:flex;align-items:center;background:var(--panel-2);border:1px solid var(--line-soft);border-bottom-left-radius:6px;padding:14px}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:dotPulse 1.1s ease-in-out infinite}
+.dot+.dot{margin-left:5px}
+.dot:nth-child(2){animation-delay:.15s}
+.dot:nth-child(3){animation-delay:.3s}
+@keyframes dotPulse{0%,80%,100%{opacity:.28;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
+.typing-label{margin-left:10px;font:400 11px/1 var(--mono);color:var(--muted);letter-spacing:.06em}
+
+.sys{margin:2px 0 12px;padding:12px 14px;border-radius:14px;background:rgba(248,113,113,.07);border:1px solid rgba(248,113,113,.28);animation:rise .26s ease both}
+.sys-head{display:flex;align-items:center;font:700 10px/1.2 var(--mono);letter-spacing:.16em;color:#ffb4b4;text-transform:uppercase}
+.sys-dot{width:6px;height:6px;flex:0 0 auto;margin-right:8px;border-radius:50%;background:var(--bad)}
+.sys-text{margin-top:8px;font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+.sys-note{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.sys-foot{display:flex;align-items:center;margin-top:10px}
+.countdown{font:400 11px/1 var(--mono);color:var(--warn);letter-spacing:.04em}
+
+.empty{margin:auto;padding:26px 18px;max-width:320px;text-align:center}
+.empty-mark{width:52px;height:52px;margin:0 auto 14px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 18px/1 var(--mono);color:#0b0713;background:linear-gradient(150deg,#cbb8ff,#8f76f5);box-shadow:0 10px 26px rgba(124,102,240,.35)}
+.empty p{margin:0;font-size:13.5px;line-height:1.6;color:var(--muted)}
+
+/* ---------- composer ---------- */
+.composer{display:flex;align-items:flex-end;flex:0 0 auto;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--bg-2);border-top:1px solid var(--line-soft)}
+.composer textarea{flex:1;min-width:0;min-height:44px;max-height:132px;resize:none;background:#0a0c12;border:1px solid var(--line);border-radius:16px;padding:12px 14px;color:var(--text);font-size:15px;line-height:1.4;outline:none;transition:border-color .2s ease,box-shadow .2s ease}
+.composer textarea:focus{border-color:rgba(167,139,250,.6);box-shadow:0 0 0 3px var(--accent-soft)}
+.send{width:44px;height:44px;flex:0 0 auto;margin-left:8px;display:flex;align-items:center;justify-content:center;border:0;border-radius:16px;background:linear-gradient(158deg,#8571f6,#5a45d6);color:#fff;box-shadow:0 8px 20px rgba(90,69,214,.36);-webkit-tap-highlight-color:transparent;transition:transform .12s ease,opacity .2s ease,filter .2s ease}
+.send svg{width:20px;height:20px}
+.send:active{transform:scale(.94);filter:brightness(1.08)}
+.send:disabled{opacity:.42;box-shadow:none}
+
+/* ---------- generic controls ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel-2);color:var(--text);border-radius:12px;padding:11px 14px;font:700 11px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;-webkit-tap-highlight-color:transparent;transition:transform .12s ease,background .2s ease,border-color .2s ease,color .2s ease,opacity .2s ease}
+.btn:active{transform:scale(.96);background:#1c2230}
+.btn.primary{background:linear-gradient(160deg,#8571f6,#5946d3);border-color:rgba(167,139,250,.65);color:#fff;box-shadow:0 10px 22px rgba(84,66,214,.32)}
+.btn.primary:active{transform:scale(.96);background:linear-gradient(160deg,#7a66ee,#4d3ac6)}
+.btn.ghost{background:transparent}
+.btn.mini{padding:8px 11px;font-size:10px;border-radius:10px}
+.btn:disabled{opacity:.5;transform:none}
+
+input[type=text],input[type=password],select,textarea{width:100%;background:#0a0c12;border:1px solid var(--line);border-radius:12px;padding:11px 12px;color:var(--text);font-size:14px;outline:none;transition:border-color .2s ease,box-shadow .2s ease}
+textarea{resize:vertical;line-height:1.5}
+input::placeholder,textarea::placeholder{color:#5d6675}
+input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-shadow:0 0 0 3px var(--accent-soft)}
+
+.scroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+.card{background:var(--panel);border:1px solid var(--line-soft);border-radius:var(--r);padding:15px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card-label{display:block;font:700 10px/1.2 var(--mono);letter-spacing:.2em;color:var(--muted);text-transform:uppercase;margin-bottom:12px}
+.field-label{display:block;font:700 9.5px/1.2 var(--mono);letter-spacing:.16em;color:var(--muted);text-transform:uppercase;margin:12px 0 6px}
+.hint{margin:0 0 10px;font-size:13px;line-height:1.5;color:var(--text-2)}
+.row-actions{display:flex;flex-wrap:wrap;margin:12px 0 0}
+.row-actions>*{margin:0 8px 8px 0}
+.inline-status{margin-top:10px;font:400 12px/1.45 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.inline-status.good{color:#9ae6b4}
+.inline-status.bad{color:#ffb4b4}
+.footnote{padding:2px 4px 8px;text-align:center;font:400 10.5px/1.5 var(--mono);color:#5d6675;letter-spacing:.04em}
+
+.chips{display:flex;flex:0 0 auto;overflow-x:auto;padding:12px 14px 6px;-webkit-overflow-scrolling:touch}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:9px 13px;font:700 10px/1 var(--mono);letter-spacing:.12em;-webkit-tap-highlight-color:transparent;transition:transform .12s ease,color .2s ease,border-color .2s ease,background .2s ease}
+.chip+.chip{margin-left:8px}
+.chip.on{color:#efeaff;border-color:rgba(167,139,250,.7);background:rgba(167,139,250,.14)}
+.chip:active{transform:scale(.95)}
+
+/* ---------- memory ---------- */
+.journal-head{display:flex;align-items:center;margin-bottom:10px}
+.journal-head select{flex:1;min-width:0}
+.journal-head .btn{margin-left:8px;flex:0 0 auto}
+.journal-row{padding:11px 0;border-bottom:1px solid var(--line-soft)}
+.journal-top{display:flex;align-items:center}
+.journal-time{font:400 10.5px/1 var(--mono);color:var(--muted);letter-spacing:.04em}
+.badge{margin-left:8px;padding:4px 7px;border-radius:999px;font:700 9px/1 var(--mono);letter-spacing:.1em;color:var(--accent);background:var(--accent-soft);text-transform:uppercase}
+.journal-text{margin-top:6px;font-size:13px;line-height:1.55;color:var(--text-2);overflow-wrap:anywhere;white-space:pre-wrap}
+
+.fact{padding:13px 14px;border-radius:14px;background:var(--panel);border:1px solid var(--line-soft);margin-bottom:10px}
+.fact-text{font-size:14px;line-height:1.5;color:var(--text);overflow-wrap:anywhere}
+.fact-meta{margin-top:6px;font:400 10px/1.5 var(--mono);color:var(--muted);letter-spacing:.05em}
+
+.entry{padding:12px 0;border-bottom:1px solid var(--line-soft)}
+.entry-time{font:400 10.5px/1.2 var(--mono);color:var(--muted)}
+.entry-text{margin-top:7px;font-size:14px;line-height:1.6;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+.summary{margin:0;font-size:14px;line-height:1.65;color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere}
+
+.kv{display:flex;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line-soft)}
+.kv:last-child{border-bottom:0}
+.kv-k{flex:0 0 42%;padding-right:10px;font:400 10.5px/1.5 var(--mono);letter-spacing:.06em;color:var(--muted);text-transform:uppercase}
+.kv-v{flex:1;min-width:0;font-size:13px;color:var(--text-2);overflow-wrap:anywhere}
+.kv-v.mono{font:400 11px/1.5 var(--mono);white-space:pre-wrap}
+
+.placeholder{padding:26px 14px;text-align:center;font-size:13px;color:var(--muted);border:1px dashed var(--line);border-radius:14px}
+
+/* ---------- diagnostics ---------- */
+.verdict{margin-top:12px;padding:13px 14px;border-radius:14px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.verdict.ok{background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.28);color:#c9f7d8}
+.verdict.bad{background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.28);color:#ffd0d0}
+.stages{margin-top:12px;border:1px solid var(--line-soft);border-radius:14px;overflow:hidden}
+.stage{display:flex;align-items:baseline;padding:9px 11px;border-bottom:1px solid var(--line-soft);font-size:12.5px}
+.stage:last-child{border-bottom:0}
+.stage-icon{flex:0 0 16px;font-size:13px;line-height:1.4}
+.stage.ok .stage-icon{color:var(--ok)}
+.stage.bad .stage-icon{color:var(--bad)}
+.stage.skip .stage-icon{color:var(--muted)}
+.stage-name{flex:0 0 74px;font:700 10px/1.9 var(--mono);letter-spacing:.1em;color:var(--text)}
+.stage-ms{flex:0 0 62px;padding-right:10px;text-align:right;font:400 10.5px/1.8 var(--mono);color:var(--muted)}
+.stage-detail{flex:1;min-width:0;font-size:12px;line-height:1.5;color:var(--text-2);overflow-wrap:anywhere}
+.tail{margin-top:12px}
+.tail summary{cursor:pointer;font:700 10px/1.4 var(--mono);letter-spacing:.14em;color:var(--muted);text-transform:uppercase;padding:6px 0}
+.log-box{margin-top:12px;max-height:280px;overflow:auto;background:#070810;border:1px solid var(--line-soft);border-radius:12px;padding:10px}
+.log-line{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04);font:400 10.5px/1.6 var(--mono);color:var(--text-2);overflow-wrap:anywhere}
+
+/* ---------- onboarding ---------- */
+.onboarding{position:fixed;top:0;right:0;bottom:0;left:0;z-index:50;display:flex;align-items:center;justify-content:center;padding:26px;background:radial-gradient(120% 80% at 50% 0%,#191430 0%,#08090d 62%)}
+.onboarding-card{width:100%;max-width:360px;text-align:center;animation:rise .4s ease both}
+.onboarding-avatar{width:68px;height:68px;margin:0 auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 24px/1 var(--mono);color:#0b0713;background:linear-gradient(150deg,#cbb8ff,#8f76f5);box-shadow:0 14px 34px rgba(124,102,240,.45)}
+.onboarding h1{margin:18px 0 10px;font:700 20px/1.2 var(--mono);letter-spacing:.32em;color:var(--text)}
+.onboarding p{margin:0 0 22px;font-size:14px;line-height:1.65;color:var(--text-2)}
+.onboarding .btn{width:100%}
+.onboarding-note{margin-top:14px;font:400 11px/1.5 var(--mono);color:var(--muted)}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+
+  <!-- ======================= ЧАТ ======================= -->
+  <section class="pane on" id="pane-chat" data-pane="chat">
+    <header class="topbar">
+      <div class="avatar" aria-hidden="true">Р</div>
+      <div class="topbar-main">
+        <div class="topbar-title">РУРИ</div>
+        <div class="topbar-sub" id="chatStatus">загрузка…</div>
+      </div>
+      <button class="icon" id="pickImage" type="button" aria-label="Прикрепить изображение" title="Прикрепить изображение"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
+      <button class="icon style-toggle" id="styleToggle" type="button" aria-pressed="false"
+              aria-label="Режим ролевой игры">РП</button>
+      <button class="icon" id="refreshChat" type="button" aria-label="Обновить чат">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-3.2-6.9"></path>
+          <path d="M21 3.5V9h-5.5"></path>
+        </svg>
+      </button>
+    </header>
+    <div class="queue" id="queueBar" hidden>
+      <span class="queue-dot"></span>
+      <span class="queue-text" id="queueText"></span>
+    </div>
+    <div class="feed" id="feed">
+      <div class="messages" id="messages"></div>
+    </div>
+    <div class="composer">
+      <textarea id="input" rows="1" placeholder="Написать Рури…" aria-label="Сообщение для Рури"></textarea>
+      <button class="send" id="send" type="button" aria-label="Отправить" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 12h14"></path>
+          <path d="M12.5 5.5 19 12l-6.5 6.5"></path>
+        </svg>
+      </button>
+    </div>
+  </section>
+
+  <!-- ======================= ПАМЯТЬ ======================= -->
+  <section class="pane" id="pane-memory" data-pane="memory">
+    <header class="topbar">
+      <div class="topbar-main">
+        <div class="topbar-title">ПАМЯТЬ</div>
+        <div class="topbar-sub" id="memoryStatus">только чтение</div>
+      </div>
+    </header>
+    <div class="chips" id="memoryChips">
+      <button class="chip on" type="button" data-chip="L0">ЖУРНАЛ</button>
+      <button class="chip" type="button" data-chip="L1">ФАКТЫ</button>
+      <button class="chip" type="button" data-chip="L2">ДНЕВНИК</button>
+      <button class="chip" type="button" data-chip="INS">МОИ ВЫВОДЫ</button>
+      <button class="chip" type="button" data-chip="L3">АВТОБИОГРАФИЯ</button>
+      <button class="chip" type="button" data-chip="L4">СОСТОЯНИЕ</button>
+      <button class="chip" type="button" data-chip="EMO">Эмоции</button>
+      <button class="chip" type="button" data-chip="SELF">Себя</button>
+    </div>
+    <div class="scroll" id="memoryView"></div>
+  </section>
+
+  <!-- ======================= НАСТРОЙКИ ======================= -->
+  <section class="pane" id="pane-settings" data-pane="settings">
+    <header class="topbar">
+      <div class="topbar-main">
+        <div class="topbar-title">НАСТРОЙКИ</div>
+      </div>
+    </header>
+    <div class="scroll" id="settingsScroll">
+
+      <div class="card">
+        <span class="card-label">Подключение</span>
+        <p class="hint" id="keyState">Проверяю…</p>
+        <label class="field-label" for="keyInput">Ключ Routeway</label>
+        <input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Вставь ключ">
+        <div class="row-actions">
+          <button class="btn primary" id="saveKey" type="button">Сохранить ключ</button>
+        </div>
+        <div class="inline-status" id="keyStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">МОДЕЛЬ</span>
+        <label class="field-label" for="modelVariant">Вариант</label>
+        <select id="modelVariant">
+          <option value="free">Gemma 4 26B MeroMero — бесплатно (дневной лимит токенов)</option>
+          <option value="paid">Gemma 4 31B SDFT Heretic RP — платно (без лимита, по факту)</option>
+          <option value="routerai">routerai.ru — другой провайдер (свой ключ, без VPN)</option>
+          <option value="closerouter">closerouter.dev — другой провайдер (свой ключ, без VPN)</option>
+        </select>
+        <div class="inline-status" id="modelStatus">Проверяю…</div>
+        <label class="field-label" for="paidModelInput">Идентификатор платной модели</label>
+        <input id="paidModelInput" type="text" autocomplete="off" spellcheck="false" placeholder="gemma-4-31b-sdft-heretic-rp">
+        <div class="row-actions">
+          <button class="btn ghost" id="savePaidModel" type="button">Сохранить идентификатор</button>
+        </div>
+        <p class="hint">Если платная модель не отвечает — скопируй точный id из каталога routeway.ai и вставь сюда.</p>
+      
+        <div id="routeraiBlock" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
+          <label class="field-label" for="routeraiKeyInput">КЛЮЧ ROUTERAI.RU</label>
+          <input id="routeraiKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="ключ с routerai.ru">
+          <div class="row-actions">
+            <button class="btn ghost" id="saveRouteraiKey" type="button">Сохранить ключ</button>
+          </div>
+          <div class="inline-status" id="routeraiKeyStatus"></div>
+          <label class="field-label" for="routeraiModelInput">МОДЕЛЬ НА ROUTERAI</label>
+          <input id="routeraiModelInput" type="text" autocomplete="off" spellcheck="false" placeholder="вставь id модели из каталога">
+          <div class="row-actions">
+            <button class="btn ghost" id="saveRouteraiModel" type="button">Сохранить модель</button>
+          </div>
+          <p class="hint">Здесь нет предзаполненной модели: скопируй точный id из каталога routerai.ru и вставь его выше. Без id запросы не отправляются. Этот провайдер работает без VPN.</p>
+        </div>
+        <div id="closerouterBlock" hidden style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line-soft)">
+          <label class="field-label" for="closeRouterKeyInput">КЛЮЧ CLOSEROUTER.DEV</label>
+          <input id="closeRouterKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="ключ с closerouter.dev">
+          <div class="row-actions">
+            <button class="btn ghost" id="saveCloseRouterKey" type="button">Сохранить ключ</button>
+          </div>
+          <div class="inline-status" id="closeRouterKeyStatus"></div>
+          <label class="field-label" for="closeRouterModelInput">МОДЕЛЬ НА CLOSEROUTER</label>
+          <input id="closeRouterModelInput" type="text" autocomplete="off" spellcheck="false" placeholder="вставь id модели из каталога">
+          <div class="row-actions">
+            <button class="btn ghost" id="saveCloseRouterModel" type="button">Сохранить модель</button>
+          </div>
+          <p class="hint">Здесь нет предзаполненной модели: скопируй точный id из каталога closerouter.dev/models и вставь выше. Без id запросы не отправляются. Работает без VPN.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">ПОИСК</span>
+        <p class="hint">Веб-поиск по запросу. Ключ хранится в зашифрованном хранилище на телефоне и не попадает ни в конфиг, ни в резервные копии. Без ключа поиск выключен.</p>
+        <label class="field-label" for="serperKeyInput">КЛЮЧ ПОИСКА (SERPER)</label>
+        <input id="serperKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="ключ поиска">
+        <div class="row-actions">
+          <button class="btn ghost" id="saveSerperKey" type="button">Сохранить ключ</button>
+        </div>
+        <div class="inline-status" id="serperKeyStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Личность</span>
+        <label class="field-label" for="charName">Имя</label>
+        <input id="charName" type="text" autocomplete="off" placeholder="Рури">
+        <label class="field-label" for="charStyle">Манера речи</label>
+        <textarea id="charStyle" rows="3" placeholder="Как Рури говорит"></textarea>
+        <label class="field-label" for="charAppearance">Внешность (кратко)</label>
+        <textarea id="charAppearance" rows="3" placeholder="Как она себя видит"></textarea>
+        <p class="hint">Это только общее описание. Остальные детали внешности — рост, фигура, лицо, волосы и прочее — хранятся отдельными полями в <code>core/appearance.json</code> и здесь не показываются. Сохранение этой строки их не затрагивает.</p>
+        <div class="row-actions">
+          <button class="btn" id="saveCharacter" type="button">Сохранить</button>
+        </div>
+        <div class="inline-status" id="characterStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Правила сцен (РП)</span>
+        <p class="hint">Как пишется эротическая сцена — отдельно от характера. Здесь правила и, главное, <b>эталоны</b>: куски текста, по которым Рури цепляется лучше, чем по любым описаниям. Вставь свои 2–3 отрывка, которые тебе нравятся — форма копируется с образца, а не с прилагательных. Формат: JSON, поля <code>forbidden</code>, <code>required</code>, <code>continuity</code>, <code>vocabulary</code>, <code>length</code>, <code>examples</code>. Работает только при включённом РП.</p>
+        <textarea id="sceneRules" rows="14" spellcheck="false" placeholder="{ ... }"></textarea>
+        <div class="row-actions">
+          <button class="btn" id="saveSceneRules" type="button">Сохранить</button>
+          <button class="btn ghost" id="reloadSceneRules" type="button">Вернуть как было</button>
+        </div>
+        <div class="inline-status" id="sceneRulesStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Внешность на одобрении</span>
+        <p class="hint">Рури не меняет свою внешность сама. Если из разговора или собственной мысли следует, что она выглядит иначе, она предлагает изменение — и оно ждёт здесь. Одобренное становится её настоящей внешностью и записывается в историю; отклонённое остаётся в памяти как отказ, и повторно она его не предложит.</p>
+        <div id="appearanceProposals"><div class="placeholder">Проверяю…</div></div>
+        <div class="row-actions">
+          <button class="btn ghost" id="appearanceProposalsRefresh" type="button">Обновить</button>
+        </div>
+        <div class="inline-status" id="appearanceProposalsStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Резервные копии</span>
+        <p class="hint" id="backupState">Проверяю…</p>
+        <div class="row-actions">
+          <button class="btn ghost" id="backupRefresh" type="button">Обновить</button>
+          <button class="btn ghost" id="backupCreate" type="button">Создать копию</button>
+        </div>
+        <label class="field-label" for="backupSelect">Копия</label>
+        <select id="backupSelect"></select>
+        <div class="row-actions">
+          <button class="btn ghost" id="backupVerify" type="button">Проверить</button>
+          <button class="btn ghost" id="backupRestore" type="button">Восстановить</button>
+        </div>
+        <div class="inline-status" id="backupStatus"></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">жизнь в фоне</span>
+        <p class="hint">Андроид усыпляет приложения и откладывает их работу, чтобы беречь батарею. Разреши Рури работать без ограничений — тогда она думает и отвечает даже с выключенным экраном.</p>
+        <div class="row-actions">
+          <button class="btn primary" id="batteryAllow" type="button">РАЗРЕШИТЬ РАБОТУ В ФОНЕ</button>
+        </div>
+        <div class="inline-status" id="batteryStatus">Проверяю…</div>
+      </div>
+
+            <div class="card">
+        <span class="card-label">ДОКУМЕНТЫ</span>
+        <p class="hint">PDF, Word (.docx), ODF (.odt), текст и Markdown. Длинные документы читаются постранично, поэтому десятки страниц — не проблема.</p>
+        <div class="row-actions">
+          <button class="btn" id="pickDocument" type="button">ЗАГРУЗИТЬ ДОКУМЕНТ</button>
+        </div>
+        <input id="docFile" type="file" accept=".pdf,.docx,.odt,.txt,.md,application/pdf,text/plain" hidden>
+        <input id="imageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+        <div class="inline-status" id="docStatus"></div>
+        <div id="docList" class="small"></div>
+        <div class="inline-status" id="visionStatus"></div>
+        <div class="row-actions"><button class="btn ghost" id="checkVision" type="button">ПРОВЕРИТЬ КАРТИНКИ</button></div>
+      </div>
+
+<div class="card">
+        <span class="card-label">Диагностика</span>
+        <p class="hint" id="diagHint">Живая проверка делает настоящий сетевой запрос — до 20 секунд.</p>
+        <div class="row-actions">
+          <button class="btn primary" id="diagRun" type="button">Запустить диагностику</button>
+          <button class="btn ghost" id="diagLog" type="button">Показать журнал</button>
+        </div>
+        <div id="diagState"></div>
+        <div id="diagResult"></div>
+        <div class="log-box" id="diagLogBox" hidden></div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Длина ответа</span>
+        <p class="hint">Это ПОТОЛОК, а не приказ: сколько всего Рури разрешено на один ответ. Саму длину она выбирает сама по смыслу — на бытовую реплику ответит коротко, на сложный вопрос подробно. Ноль оставляет потолок по умолчанию (4096). Увеличь, если ответ обрывается на полуслове.</p>
+        <input id="tokenLimit" type="range" min="0" max="8192" step="128" value="0">
+        <div class="inline-status" id="tokenLimitStatus">Автоматически</div>
+      </div>
+
+      <div class="card">
+        <span class="card-label">Данные</span>
+        <p class="hint">Экспорт собирает память в один файл и предлагает сохранить его. Импорт заменяет память содержимым архива.</p>
+        <div class="row-actions">
+          <button class="btn ghost" id="exportBtn" type="button">Экспорт памяти</button>
+          <button class="btn ghost" id="importBtn" type="button">Импорт памяти</button>
+        </div>
+        <div class="inline-status" id="dataStatus"></div>
+        <input id="importFile" type="file" accept=".json,application/json" hidden>
+      </div>
+
+      <div class="footnote">Всё хранится только на этом телефоне.</div>
+    </div>
+  </section>
+
+  <!-- ======================= НИЖНЯЯ НАВИГАЦИЯ ======================= -->
+  <nav class="tabbar" aria-label="Разделы">
+    <button class="tab on" type="button" data-pane="chat">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M20 14.5a3 3 0 0 1-3 3H8.5L4 21V6.5a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"></path>
+      </svg>
+      <span class="tab-label">ЧАТ</span>
+    </button>
+    <button class="tab" type="button" data-pane="memory">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3 3 7.5 12 12l9-4.5z"></path>
+        <path d="M3 12.5 12 17l9-4.5"></path>
+        <path d="M3 17 12 21.5 21 17"></path>
+      </svg>
+      <span class="tab-label">ПАМЯТЬ</span>
+    </button>
+    <button class="tab" type="button" data-pane="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 7h10"></path><path d="M18 7h2"></path><circle cx="16" cy="7" r="2"></circle>
+        <path d="M4 17h4"></path><path d="M12 17h8"></path><circle cx="10" cy="17" r="2"></circle>
+      </svg>
+      <span class="tab-label">НАСТРОЙКИ</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ======================= ПРИВЕТСТВЕННЫЙ ЭКРАН ======================= -->
+<div class="onboarding" id="onboarding" hidden>
+  <div class="onboarding-card">
+    <div class="onboarding-avatar" aria-hidden="true">Р</div>
+    <h1>РУРИ</h1>
+    <p>Я рядом. Здесь наш чат: пиши — и я отвечу. Мои мысли, журнал и память — на вкладке «Память», ключ подключения — в настройках.</p>
+    <button class="btn primary" id="onboardingStart" type="button">Начать</button>
+    <div class="onboarding-note" id="onboardingNote"></div>
+  </div>
+</div>
+
+<script>
+var doc = document;
+
+function $(id){ return doc.getElementById(id); }
+function each(list, fn){ if(!list) return; for(var i = 0; i < list.length; i++){ fn(list[i], i); } }
+function setText(node, value){
+  if(!node) return;
+  node.textContent = (value === null || value === undefined) ? '' : String(value);
+}
+function setHidden(node, hidden){
+  if(!node) return;
+  if(hidden) node.setAttribute('hidden','hidden');
+  else node.removeAttribute('hidden');
+}
+function esc(value){
+  if(value === null || value === undefined) return '';
+  return String(value).replace(/[&<>"']/g, function(ch){
+    if(ch === '&') return '&amp;';
+    if(ch === '<') return '&lt;';
+    if(ch === '>') return '&gt;';
+    if(ch === '"') return '&quot;';
+    return '&#39;';
+  });
+}
+function pad2(n){ return (n < 10 ? '0' : '') + n; }
+function timeOf(ts){
+  var n = Number(ts);
+  var d = new Date((n && isFinite(n)) ? n : Date.now());
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function dateOf(ts){
+  var n = Number(ts);
+  if(!n || !isFinite(n)) return '—';
+  var d = new Date(n);
+  return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function dash(value){
+  if(value === null || value === undefined || value === '') return '—';
+  if(typeof value === 'boolean') return value ? 'да' : 'нет';
+  return String(value);
+}
+function dur(ms){
+  var total = Math.max(0, Math.round(Number(ms) / 1000));
+  var m = Math.floor(total / 60);
+  var s = total % 60;
+  return m > 0 ? (m + ':' + pad2(s)) : (s + ' с');
+}
+
+/* ---------- мост Ruri ---------- */
+function call(name, args, fallback){
+  try{
+    var api = window.Ruri;
+    if(!api || typeof api[name] !== 'function') return fallback;
+    var value = api[name].apply(api, args || []);
+    if(value === null || value === undefined) return fallback;
+    return value;
+  }catch(e){ return fallback; }
+}
+function hasBridge(){
+  try{ return !!(window.Ruri && typeof window.Ruri.read === 'function'); }catch(e){ return false; }
+}
+function isErr(value){
+  return typeof value === 'string' && value.indexOf('ERROR:') === 0;
+}
+function errText(value){
+  if(!isErr(value)) return String(value === null || value === undefined ? '' : value);
+  return String(value).replace(/^ERROR:\s*/, '');
+}
+function parseJson(raw, fallback){
+  try{
+    var value = JSON.parse(String(raw === null || raw === undefined ? '' : raw));
+    if(value === null || value === undefined) return fallback;
+    return value;
+  }catch(e){ return fallback; }
+}
+function readText(path){ return String(call('read', [path], '') || ''); }
+function isDeleted(id){
+  if(!id) return false;
+  var value = call('isMessageDeleted', [id], false);
+  return value === true || String(value) === 'true';
+}
+function isArray(value){ return Object.prototype.toString.call(value) === '[object Array]'; }
+
+function kindLabel(kind){
+  var map = {
+    bad_key: 'ключ отклонён',
+    no_key: 'ключ не задан',
+    no_credits: 'нет кредитов',
+    forbidden: 'доступ запрещён',
+    rate_limited: 'лимит запросов',
+    provider_error: 'ошибка сервера',
+    server_error: 'ошибка сервера',
+    network_failed: 'нет сети',
+    network: 'нет сети',
+    offline: 'нет сети',
+    timeout: 'тайм-аут',
+    bad_model_path: 'адрес не найден',
+    model_error: 'ошибка ответа',
+    empty_reply: 'пустой ответ'
+  };
+  var key = String(kind === null || kind === undefined ? '' : kind);
+  if(map[key]) return map[key];
+  return key ? key : 'ошибка ответа';
+}
+
+/* ---------- состояние ---------- */
+var chatState = {
+  tab: 'chat',
+  events: [],
+  receipts: {},
+  rendered: {},
+  pending: {},
+  errors: [],
+  seen: {},
+  queue: {},
+  firstRender: true
+};
+var memoryState = { chip: 'L0', filter: 'all' };
+
+/* ======================================================================
+   ЧАТ
+   ====================================================================== */
+function collectChatEvents(){
+  var items = parseJson(call('readLastEvents', ['message', 100], '[]'), []);
+  var out = [];
+  if(!isArray(items)) return out;
+  for(var i = items.length - 1; i >= 0; i--){
+    var item = items[i] || {};
+    var ev = item.event || item;
+    if(!ev || !ev.who) continue;
+    var who = String(ev.who) === 'ruri' ? 'ruri' : 'commander';
+    var text = (ev.text === null || ev.text === undefined) ? (item.content || '') : ev.text;
+    text = String(text === null || text === undefined ? '' : text);
+    if(!text) continue;
+    var id = String(ev.id || item.id || '');
+    if(id && isDeleted(id)) continue;
+    out.push({ id: id, who: who, text: text, ts: Number(ev.ts || item.ts || 0) });
+  }
+  return out;
+}
+
+function markReadRemote(){
+  for(var i = 0; i < chatState.events.length; i++){
+    var ev = chatState.events[i];
+    if(ev.who === 'ruri' && ev.id && !chatState.seen[ev.id]){
+      chatState.seen[ev.id] = true;
+      call('markReadByCommander', [ev.id], '');
+    }
+  }
+}
+
+function refreshStatus(){
+  var node = $('chatStatus');
+  if(!node) return;
+  if(!hasBridge()){ setText(node, 'мост Ruri недоступен'); return; }
+  if(hasPending()){ setText(node, 'Рури отвечает…'); return; }
+  var summary = String(call('quotaSummary', [], '') || '');
+  setText(node, summary || 'на связи');
+}
+
+function hasPending(){
+  var count = 0;
+  for(var key in chatState.pending){
+    if(Object.prototype.hasOwnProperty.call(chatState.pending, key)) count++;
+  }
+  return count > 0;
+}
+
+function hasRetryableError(){
+  for(var i = 0; i < chatState.errors.length; i++){
+    if(chatState.errors[i].retryable === true) return true;
+  }
+  return false;
+}
+
+function errorHtml(err){
+  var item = err || {};
+  var title = item.kind ? kindLabel(item.kind) : 'Ошибка ответа';
+  var foot = '';
+  if(item.retryable === true){
+    var until = Number(item.nextAt || 0);
+    if(until > Date.now()){
+      foot = '<span class="countdown" data-until="' + until + '">через ' + dur(until - Date.now()) + '</span>';
+    }else{
+      foot = '<span class="countdown">приложение повторит попытку автоматически</span>';
+    }
+  }else{
+    foot = '<button class="btn mini retry" type="button" data-action="retry">Повторить</button>';
+  }
+  return '<div class="sys">'
+    + '<div class="sys-head"><span class="sys-dot"></span>' + esc(title) + '</div>'
+    + (item.message ? '<div class="sys-text">' + esc(item.message) + '</div>' : '')
+    + (item.explanation ? '<div class="sys-note">' + esc(item.explanation) + '</div>' : '')
+    + (item.attempt ? '<div class="sys-note">попытка ' + esc(item.attempt) + '</div>' : '')
+    + '<div class="sys-foot">' + foot + '</div>'
+    + '</div>';
+}
+
+function renderChat(animateAll, forceBottom){
+  var list = $('messages');
+  if(!list) return;
+  var feed = $('feed');
+  var stick = forceBottom === true || chatState.firstRender === true || !feed
+    || (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 90;
+  var prevTop = feed ? feed.scrollTop : 0;
+  var events = chatState.events || [];
+  var html = '';
+  var i;
+
+  for(i = 0; i < events.length; i++){
+    var ev = events[i];
+    var mine = ev.who !== 'ruri';
+    var key = ev.id || ('local-' + i);
+    var isNew = animateAll === true || !chatState.rendered[key];
+    var ticks = '';
+    if(mine && ev.id){
+      var rec = chatState.receipts[ev.id] || {};
+      if(rec.read_by_ruri === true) ticks = '<span class="tick read">✓✓</span>';
+      else if(rec.delivered === true) ticks = '<span class="tick">✓</span>';
+    }
+    html += '<div class="msg ' + (mine ? 'mine' : 'her') + (isNew ? ' rise' : '') + '" data-mid="' + esc(ev.id || '') + '">'
+      + '<div class="bubble">' + esc(ev.text) + '</div>'
+      + '<div class="meta"><span class="time">' + timeOf(ev.ts) + '</span>' + ticks
+      // Copy first: it is the action used most often, and on her messages it is the only one.
+      + '<button class="copy" type="button" data-action="copy" data-index="' + i + '" data-mid="' + esc(ev.id || '') + '" aria-label="Скопировать сообщение">⧉</button>'
+      + (ev.id ? '<button class="del" type="button" data-action="delete" aria-label="Удалить сообщение">×</button>' : '')
+      + '</div></div>';
+  }
+
+  if(hasPending()){
+    html += '<div class="msg her typing"><div class="bubble">'
+      + '<span class="dot"></span><span class="dot"></span><span class="dot"></span>'
+      + '<span class="typing-label">Рури печатает…</span>'
+      + '</div></div>';
+  }
+  for(i = 0; i < chatState.errors.length; i++){ html += errorHtml(chatState.errors[i]); }
+  if(!events.length && !hasPending() && !chatState.errors.length){
+    html = '<div class="empty"><div class="empty-mark">Р</div>'
+      + '<p>Здесь начинается наш разговор. Напиши первое сообщение — я отвечу.</p></div>';
+  }
+
+  list.innerHTML = html;
+
+  chatState.rendered = {};
+  for(i = 0; i < events.length; i++){ chatState.rendered[events[i].id || ('local-' + i)] = true; }
+
+  if(feed){
+    if(stick) feed.scrollTop = feed.scrollHeight;
+    else feed.scrollTop = prevTop;
+  }
+  chatState.firstRender = false;
+}
+
+function refreshChat(animateAll, forceBottom){
+  chatState.events = collectChatEvents();
+  markReadRemote();
+  chatState.receipts = parseJson(call('readReceipts', [], '{}'), {});
+  if(!chatState.receipts || typeof chatState.receipts !== 'object') chatState.receipts = {};
+  renderChat(animateAll === true, forceBottom === true);
+  refreshStatus();
+}
+
+function pushError(err){
+  chatState.errors.push(err || {});
+  if(chatState.errors.length > 6) chatState.errors.shift();
+}
+
+function clearPending(key){
+  var item = chatState.pending[key];
+  if(!item) return false;
+  if(item.timer) clearTimeout(item.timer);
+  delete chatState.pending[key];
+  return true;
+}
+
+function nextRetryAt(){
+  var next = Number((chatState.queue && chatState.queue.next_attempt_at) || 0);
+  if(isFinite(next) && next > Date.now()) return next;
+  return Date.now() + 10000;
+}
+
+function renderQueue(data){
+  if(data && typeof data === 'object') chatState.queue = data;
+  var bar = $('queueBar');
+  var text = $('queueText');
+  if(!bar || !text) return;
+  var queue = chatState.queue || {};
+  var pending = Number(queue.pending || 0);
+  var nextAt = Number(queue.next_attempt_at || 0);
+  var kind = String(queue.last_error_kind || '');
+  var lastText = String(queue.last_error_text || '');
+  var hasProblem = pending > 0 || kind || lastText;
+  if(!hasProblem){ setHidden(bar, true); return; }
+  setHidden(bar, false);
+  var parts = [];
+  if(pending > 0) parts.push('в очереди: ' + pending);
+  if(nextAt > Date.now()) parts.push('· повтор <span class="countdown" data-until="' + nextAt + '">через ' + dur(nextAt - Date.now()) + '</span>');
+  if(kind) parts.push('· ' + esc(kindLabel(kind)));
+  if(lastText) parts.push('· ' + esc(lastText));
+  text.innerHTML = parts.join(' ');
+}
+
+/* Chat style: false = messenger conversation, true = scene role-play.
+   The diary ignores this switch: a diary entry is always her inner voice. */
+function styleOn(){
+  return call('roleplayMode', [], false) === true;
+}
+
+/* Length control: a fixed token cap is exactly what cuts a scene mid-sentence, so the
+   Commander gets the dial instead of a hard-coded constant. */
+function refreshTokenLimit(){
+  var input = $('tokenLimit');
+  var max = Number(call('maxTokenLimit', [], 8192)) || 8192;
+  var current = Number(call('tokenLimit', [], 0)) || 0;
+  if(current > max) current = max;
+  if(input){ input.setAttribute('max', String(max)); input.value = String(current); }
+  setStatus('tokenLimitStatus',
+    current > 0 ? ('Предел ответа: ' + current + ' токенов.') : 'Автоматически — по режиму.',
+    current > 0 ? 'good' : '');
+}
+
+function saveTokenLimit(){
+  var input = $('tokenLimit');
+  if(!input) return;
+  var value = Number(input.value) || 0;
+  var result = call('setTokenLimit', [value], 'ERROR');
+  if(isErr(result)){ setStatus('tokenLimitStatus', errText(result), 'bad'); return; }
+  refreshTokenLimit();
+}
+
+function refreshStyleToggle(){
+  var btn = $('styleToggle');
+  if(!btn) return;
+  var on = styleOn();
+  if(on) btn.classList.add('on'); else btn.classList.remove('on');
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  btn.title = on ? 'Режим ролевой игры включён' : 'Обычный чат';
+}
+
+function toggleStyle(){
+  var next = !styleOn();
+  var result = call('setRoleplayMode', [next], 'ERROR: нет связи с Ruri');
+  if(isErr(result)){
+    // #dataStatus lives on the Settings tab while the button is in the chat header, so a failure
+    // used to be completely invisible on the screen where it happened.
+    pushError({ message: errText(result), explanation: 'Режим ролевой игры не переключён.', retryable: false });
+    renderChat(false, true);
+    return;
+  }
+  refreshStyleToggle();
+}
+
+function refreshQueue(){
+  renderQueue(parseJson(call('queueStatus', [], '{}'), {}));
+}
+
+function retryPending(){
+  var result = call('retryPending', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){
+    pushError({ message: errText(result), explanation: 'Повторить сейчас не получилось.', retryable: false });
+    renderChat(false, true);
+    return;
+  }
+  chatState.errors = [];
+  renderChat(false, true);
+  refreshQueue();
+  refreshChat(false, true);
+}
+
+function expirePending(key){
+  if(!chatState.pending[key]) return;
+  delete chatState.pending[key];
+  pushError({
+    kind: 'timeout',
+    message: 'Рури не ответила за 90 секунд.',
+    explanation: 'Приложение повторит попытку автоматически.',
+    retryable: true,
+    nextAt: nextRetryAt()
+  });
+  renderChat(false, true);
+  refreshQueue();
+  refreshStatus();
+}
+
+function containsReply(text){
+  var probe = String(text || '');
+  if(!probe) return false;
+  for(var i = 0; i < chatState.events.length; i++){
+    if(chatState.events[i].who === 'ruri' && String(chatState.events[i].text) === probe) return true;
+  }
+  return false;
+}
+
+/* ---------- отправка ---------- */
+function submitMessage(text){
+  var id = 'm' + Date.now() + Math.random().toString(36).slice(2, 10);
+  var payload = JSON.stringify({ type: 'message', who: 'commander', text: text, id: id });
+  var saved = call('appendEvent', [payload], 'ERROR: мост Ruri недоступен');
+  if(isErr(saved)){
+    var input = $('input');
+    if(input && !input.value){ input.value = text; resizeInput(); updateSendState(); }
+    pushError({ message: errText(saved), explanation: 'Сообщение не сохранено. Попробуй отправить его ещё раз.', retryable: false });
+    renderChat(false, true);
+    return;
+  }
+
+  chatState.events.push({ id: id, who: 'commander', text: text, ts: Date.now() });
+  renderChat(false, true);
+
+  var callbackId = 'cb' + Date.now() + Math.random().toString(36).slice(2, 10);
+  var started = call('completeChat', [callbackId, id], 'ERROR: мост Ruri недоступен');
+  if(isErr(started)){
+    pushError({ message: errText(started), explanation: 'Ответ не запущен. Попробуй отправить сообщение снова.', retryable: false });
+    renderChat(false, true);
+    refreshQueue();
+    return;
+  }
+
+  var entry = { messageId: id, timer: null };
+  entry.timer = setTimeout(function(){ expirePending(callbackId); }, 90000);
+  chatState.pending[callbackId] = entry;
+  refreshChat(false, true);
+  refreshQueue();
+}
+
+function sendMessage(){
+  var input = $('input');
+  if(!input) return;
+  var text = String(input.value || '').replace(/\s+$/, '');
+  if(!text.replace(/\s/g, '')) return;
+  input.value = '';
+  resizeInput();
+  updateSendState();
+  chatState.errors = [];
+  submitMessage(text);
+}
+
+function resizeInput(){
+  var input = $('input');
+  if(!input) return;
+  input.style.height = 'auto';
+  var next = input.scrollHeight;
+  if(next > 132) next = 132;
+  if(next < 44) next = 44;
+  input.style.height = next + 'px';
+}
+
+function updateSendState(){
+  var input = $('input');
+  var send = $('send');
+  if(!input || !send) return;
+  send.disabled = !String(input.value || '').replace(/\s/g, '');
+}
+
+function isTouchDevice(){
+  try{
+    if(window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+  }catch(e){}
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+}
+
+/* ---------- удаление сообщений ---------- */
+function msgNodeFrom(target){
+  var node = target;
+  var guard = 0;
+  while(node && node !== doc && guard < 40){
+    if(node.nodeType === 1 && node.getAttribute && node.getAttribute('data-mid') !== null) return node;
+    node = node.parentNode;
+    guard++;
+  }
+  return null;
+}
+
+/* Copy one message to the clipboard. Text is read from the state, not the DOM, so the
+   escaped bubble markup cannot leak into the copied text. */
+function copyMessage(index){
+  var pos = Number(index);
+  if(!isFinite(pos) || pos < 0) return;
+  var events = chatState.events || [];
+  var ev = events[pos];
+  if(!ev || !ev.text) return;
+  // Guard against a stale index: deleting a message splices the array without a re-render, so
+  // every later button kept an index that now points at a different message.
+  var node = doc.querySelector('[data-action="copy"][data-index="' + pos + '"]');
+  if(node && node.getAttribute('data-mid') && ev.id && node.getAttribute('data-mid') !== ev.id){
+    for(var i = 0; i < events.length; i++){
+      if(events[i].id === node.getAttribute('data-mid')){ ev = events[i]; pos = i; break; }
+    }
+  }
+  var text = String(ev.text);
+  var done = function(ok){
+    if(ok) flashCopied(pos);
+    else {
+      // The bridge writes to the system clipboard directly; this covers the case when the
+      // WebView has no promise-based clipboard API.
+      var fallback = call('copyText', [text], 'ERROR');
+      flashCopied(!isErr(fallback));
+    }
+  };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(function(){ done(true); },
+      function(){ done(false); });
+  } else {
+    done(false);
+  }
+}
+
+function flashCopied(index){
+  var list = $('messages');
+  if(!list) return;
+  var node = list.querySelector('[data-action="copy"][data-index="' + index + '"]');
+  if(!node) return;
+  var previous = node.textContent;
+  node.textContent = '✓';
+  node.classList.add('copied');
+  setTimeout(function(){
+    node.textContent = previous;
+    node.classList.remove('copied');
+  }, 1100);
+}
+
+function deleteMessage(node){
+  if(!node) return;
+  var mid = node.getAttribute('data-mid');
+  if(!mid) return;
+  var result = call('deleteMessage', [mid], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){
+    pushError({ message: errText(result), explanation: 'Сообщение не удалено.', retryable: false });
+    renderChat(false, true);
+    return;
+  }
+  for(var i = 0; i < chatState.events.length; i++){
+    if(chatState.events[i].id === mid){ chatState.events.splice(i, 1); break; }
+  }
+  // The list is not re-rendered here (that would lose the scroll position), so the remaining
+  // buttons keep stale data-index values. copyMessage re-resolves the text by data-mid.
+  chatState.seen[mid] = true;
+  if(node.parentNode) node.parentNode.removeChild(node);
+  else refreshChat(false, false);
+}
+
+function selectMessage(node){
+  each(doc.querySelectorAll('.msg.sel'), function(item){ item.classList.remove('sel'); });
+  if(node) node.classList.add('sel');
+}
+
+/* ---------- колбэки native ---------- */
+window.onNativeChatResult = function(callbackId, reply, error){
+  var key = String(callbackId || '');
+  clearPending(key);
+  if(error){
+    pushError({
+      message: String(error),
+      explanation: 'Приложение повторит попытку автоматически.',
+      retryable: true,
+      nextAt: nextRetryAt()
+    });
+    refreshQueue();
+    renderChat(false, true);
+    refreshStatus();
+    return;
+  }
+  chatState.errors = [];
+  refreshChat(false, true);
+  if(!containsReply(String(reply || ''))){
+    chatState.events.push({ id: '', who: 'ruri', text: String(reply || ''), ts: Date.now() });
+    renderChat(false, true);
+  }
+  refreshQueue();
+  refreshStatus();
+};
+
+window.onNativeChatError = function(callbackId, json){
+  var key = String(callbackId || '');
+  clearPending(key);
+  var data = parseJson(json, {});
+  if(!data || typeof data !== 'object') data = {};
+  var retryable = data.retryable === true;
+  pushError({
+    kind: data.kind || '',
+    message: data.message || 'Не удалось получить ответ.',
+    explanation: data.explanation || (retryable
+      ? 'Приложение повторит попытку автоматически.'
+      : 'Автоматических повторов не будет.'),
+    retryable: retryable,
+    nextAt: Number(data.next_retry_at || 0),
+    attempt: Number(data.attempt || 0)
+  });
+  refreshQueue();
+  renderChat(false, true);
+  refreshStatus();
+};
+
+window.onNativeQueueState = function(json){
+  renderQueue(parseJson(json, {}));
+  refreshStatus();
+};
+
+/* ======================================================================
+   ПАМЯТЬ
+   ====================================================================== */
+function setChip(chip){
+  memoryState.chip = chip || 'L0';
+  each(doc.querySelectorAll('.chip'), function(btn){
+    if(btn.getAttribute('data-chip') === memoryState.chip) btn.classList.add('on');
+    else btn.classList.remove('on');
+  });
+  loadMemory();
+}
+
+function loadMemory(){
+  var view = $('memoryView');
+  if(!view) return;
+  setText($('memoryStatus'), 'загрузка…');
+  try{
+    if(memoryState.chip === 'L0') renderJournal(view);
+    else if(memoryState.chip === 'L1') renderFacts(view);
+    else if(memoryState.chip === 'L2') renderDiary(view);
+    else if(memoryState.chip === 'L3') renderAutobiography(view);
+    else if(memoryState.chip === 'EMO') renderEmotions(view);
+    else if(memoryState.chip === 'INS') renderInsights(view);
+    else if(memoryState.chip === 'SELF') renderSelfModel(view);
+    else renderLifeState(view);
+    setText($('memoryStatus'), 'обновлено ' + timeOf(Date.now()));
+  }catch(error){
+    view.innerHTML = '<div class="placeholder">Не удалось прочитать память: ' + esc(error && error.message ? error.message : 'ошибка') + '</div>';
+    setText($('memoryStatus'), 'ошибка чтения');
+  }
+}
+
+var JOURNAL_FILTERS = [
+  ['all', 'ВСЕ СОБЫТИЯ'],
+  ['message', 'СООБЩЕНИЯ'],
+  ['tool_call', 'ВЫЗОВЫ'],
+  ['tool_result', 'РЕЗУЛЬТАТЫ'],
+  ['wake', 'ПРОБУЖДЕНИЯ']
+];
+
+function renderJournal(view){
+  var options = '';
+  for(var i = 0; i < JOURNAL_FILTERS.length; i++){
+    options += '<option value="' + esc(JOURNAL_FILTERS[i][0]) + '">' + esc(JOURNAL_FILTERS[i][1]) + '</option>';
+  }
+  view.innerHTML = '<div class="journal-head">'
+    + '<select id="journalFilter" aria-label="Тип события">' + options + '</select>'
+    + '<button class="btn mini" id="journalLoad" type="button">Загрузить 100</button>'
+    + '</div>'
+    + '<div id="journalList"></div>';
+  var select = $('journalFilter');
+  if(select){
+    select.value = memoryState.filter;
+    select.addEventListener('change', function(){
+      memoryState.filter = String(select.value || 'all');
+      renderJournalList();
+    });
+  }
+  var load = $('journalLoad');
+  if(load) load.addEventListener('click', renderJournalList);
+  renderJournalList();
+}
+
+function renderJournalList(){
+  var box = $('journalList');
+  if(!box) return;
+  var items = parseJson(call('readLastEvents', [memoryState.filter, 100], '[]'), []);
+  if(!isArray(items) || !items.length){
+    box.innerHTML = '<div class="placeholder">Записей нет.</div>';
+    return;
+  }
+  var html = '';
+  for(var i = 0; i < items.length; i++){
+    var item = items[i] || {};
+    var ev = item.event || item;
+    var type = String(item.type || ev.type || 'событие');
+    var text = String(item.content || ev.text || ev.reason || ev.action || '');
+    // The whole record is embedded so a tap can show exactly what happened.
+    var payload = '';
+    try{ payload = JSON.stringify(ev, null, 2); }catch(e){ payload = String(ev); }
+    html += '<div class="journal-row journal-expand" data-open="0">'
+      + '<div class="journal-top"><span class="journal-time">' + esc(dateOf(item.ts || ev.ts)) + '</span>'
+      + '<span class="badge">' + esc(type) + '</span></div>'
+      + (text ? '<div class="journal-text">' + esc(text) + '</div>' : '')
+      + '<pre class="journal-details" hidden>' + esc(payload) + '</pre>'
+      + '</div>';
+  }
+  box.innerHTML = html;
+  each(box.querySelectorAll('.journal-expand'), function(row){
+    row.addEventListener('click', function(){
+      var open = row.getAttribute('data-open') === '1';
+      var details = row.querySelector('.journal-details');
+      if(!details) return;
+      if(open){ details.setAttribute('hidden', ''); row.setAttribute('data-open', '0'); }
+      else{ details.removeAttribute('hidden'); row.setAttribute('data-open', '1'); }
+    });
+  });
+}
+
+function layerJson(layer){
+  return parseJson(call('readMemoryLayer', [layer], '{}'), {});
+}
+
+function renderFacts(view){
+  var data = layerJson('L1');
+  var facts = isArray(data) ? data : ((data && isArray(data.facts)) ? data.facts : []);
+  if(!facts.length){
+    view.innerHTML = '<div class="placeholder">Фактов пока нет.</div>';
+    return;
+  }
+  var html = '';
+  for(var i = facts.length - 1; i >= 0; i--){
+    var fact = facts[i] || {};
+    var text = fact.text || fact.value || '';
+    if(!text) continue;
+    var meta = [];
+    if(fact.category) meta.push(String(fact.category));
+    if(fact.confidence !== null && fact.confidence !== undefined && fact.confidence !== '') meta.push('уверенность ' + Math.round(Number(fact.confidence) * 100) + '%');
+    if(fact.created_at) meta.push(dateOf(fact.created_at));
+    html += '<div class="fact">'
+      + '<div class="fact-text">' + esc(text) + '</div>'
+      + (meta.length ? '<div class="fact-meta">' + esc(meta.join(' · ')) + '</div>' : '')
+      + '</div>';
+  }
+  view.innerHTML = html || '<div class="placeholder">Фактов пока нет.</div>';
+}
+
+/* Her derived claims, each with the raw events behind it. This is the page that makes the
+   whole memory pipeline inspectable instead of something she has to take on trust. */
+var INSIGHT_FILTER = 'all';
+
+function statusLabel(status){
+  if(status === 'assumption') return 'ПРЕДПОЛОЖЕНИЕ';
+  if(status === 'challenged') return 'ОСПОРЕНО';
+  if(status === 'rejected') return 'ОТВЕРГНУТО';
+  return 'ФАКТ';
+}
+
+/* A diary thought is her own experience, not a claim about the world, so it has no confidence and
+   never will. Printing "уверенность 0.00" for every one of them made the whole tab look broken. */
+function confidenceLine(item, conf, confirmations){
+  if(item.store === 'L2' || !item.confidence){
+    return 'дневниковая запись' + (confirmations ? ' · подтверждений ' + confirmations : '');
+  }
+  var line = 'уверенность ' + conf.toFixed(2) + ' · подтверждений ' + confirmations;
+  if(item.origin) line += ' · ' + originLabel(item.origin);
+  return line;
+}
+
+function originLabel(origin){
+  var map = {
+    reflection: 'её вывод', self_reported: 'сказала сама', night_audit: 'ночной разбор',
+    automatic_extraction: 'найдено в переписке', commander: 'от Командира'
+  };
+  return map[String(origin)] || String(origin);
+}
+
+function renderInsights(view){
+  var items = parseJson(call('listInsights', [], '[]'), []);
+  if(!isArray(items) || !items.length){
+    view.innerHTML = '<div class="placeholder">Выводов пока нет. Они появляются, когда я читаю свой журнал и делаю заключения.</div>';
+    return;
+  }
+  items.sort(function(a, b){
+    return Number(b.ts || b.created_at || 0) - Number(a.ts || a.created_at || 0);
+  });
+  var html = '';
+  var shown = 0;
+  for(var i = 0; i < items.length; i++){
+    var item = items[i] || {};
+    var status = String(item.status || 'asserted');
+    if(INSIGHT_FILTER !== 'all' && status !== INSIGHT_FILTER) continue;
+    var text = String(item.text || '');
+    if(!text) continue;
+    shown++;
+    var sources = isArray(item.source_event_ids) ? item.source_event_ids : [];
+    var src = sources.length
+      ? sources.slice(0, 8).map(function(id){ return '<span class="src-id">' + esc(String(id).slice(0, 14)) + '</span>'; }).join('')
+      : '<span class="src-none">оснований нет</span>';
+    var conf = Number(item.confidence || 0);
+    var confirmations = Number(item.confirmations || 0);
+    // Reject closes the loop: a challenged claim had no verdict control at all, so it hung
+    // forever and the "rejected" status was unreachable from the interface.
+    var buttons = '<button class="btn mini" type="button" data-insight="challenge" data-store="' + esc(item.store) + '" data-id="' + esc(item.id) + '">Это не так</button>'
+      + (status === 'challenged'
+        ? '<button class="btn mini" type="button" data-insight="reject" data-store="' + esc(item.store) + '" data-id="' + esc(item.id) + '">Отвергнуть</button>'
+        : '')
+      + '<button class="btn mini" type="button" data-insight="sources" data-ids="' + esc(JSON.stringify(sources)) + '">Источники</button>';
+    html += '<div class="insight st-' + esc(status) + '">'
+      + '<div class="insight-head"><span class="insight-status">' + esc(statusLabel(status)) + '</span>'
+      + '<span class="insight-meta">' + esc(dateOf(item.ts || item.created_at)) + ' · ' + esc(item.store || '') + '</span></div>'
+      + '<div class="entry-text">' + esc(text) + '</div>'
+      + '<div class="insight-src">' + src + '</div>'
+      + '<div class="insight-meta">' + esc(confidenceLine(item, conf, confirmations)) + '</div>'
+      + '<div class="row-actions">' + buttons + '</div>'
+      + '<div class="insight-detail" hidden></div>'
+      + '</div>';
+  }
+  var filt = '<div class="row-actions">'
+    + ['all','asserted','assumption','challenged','rejected'].map(function(key){
+        return '<button class="btn mini' + (INSIGHT_FILTER === key ? ' on' : '') + '" type="button" data-insight="filter" data-key="' + key + '">'
+          + esc(key === 'all' ? 'ВСЕ' : statusLabel(key)) + '</button>';
+      }).join('')
+    + '</div>';
+  view.innerHTML = filt + (shown ? html : '<div class="placeholder">Под этот фильтр ничего не подходит.</div>');
+}
+
+function showInsightSources(node){
+  if(!node) return;
+  var ids = parseJson(node.getAttribute('data-ids') || '[]', []);
+  var box = node.parentNode ? node.parentNode.parentNode.querySelector('.insight-detail') : null;
+  if(!box) return;
+  if(!isArray(ids) || !ids.length){ box.hidden = false; box.textContent = 'Оснований нет: это предположение, а не факт.'; return; }
+  var events = parseJson(call('readEventsByIds', [JSON.stringify(ids)], '[]'), []);
+  if(!isArray(events) || !events.length){ box.hidden = false; box.textContent = 'Записи-основания не найдены в журнале.'; return; }
+  var parts = [];
+  for(var i = 0; i < events.length; i++){
+    var ev = events[i] || {};
+    parts.push('[' + String(ev.id || '').slice(0, 14) + '] ' + String(ev.type || '') + ': ' + String(ev.text || ev.reason || ''));
+  }
+  box.hidden = false;
+  box.textContent = parts.join('\n');
+}
+
+/* Final verdict on a disputed claim. Nothing is deleted: the entry keeps its sources and the
+   reason, which is the trail that documents what the extractor got wrong. */
+function rejectInsight(node){
+  if(!node) return;
+  var store = node.getAttribute('data-store');
+  var id = node.getAttribute('data-id');
+  if(!store || !id) return;
+  var reason = prompt('Почему это отвергается? Утверждение останется в памяти как след ошибки.', '');
+  if(reason === null) return;
+  var result = call('rejectClaim', [store, id, String(reason || '')], 'ERROR');
+  if(isErr(result)){ setText($('memoryStatus'), errText(result)); return; }
+  loadMemory();
+}
+
+function challengeInsight(node){
+  if(!node) return;
+  var store = node.getAttribute('data-store');
+  var id = node.getAttribute('data-id');
+  if(!store || !id) return;
+  var reason = prompt('Что именно неверно? Это сохранится рядом с утверждением.', '');
+  if(reason === null) return;
+  var result = call('challengeClaim', [store, id, String(reason || '')], 'ERROR');
+  if(isErr(result)){ setText($('memoryStatus'), errText(result)); return; }
+  loadMemory();
+}
+
+function renderDiary(view){
+  var data = layerJson('L2');
+  var entries = isArray(data) ? data : ((data && isArray(data.entries)) ? data.entries : []);
+  var html = '';
+  var shown = 0;
+  for(var i = entries.length - 1; i >= 0; i--){
+    var entry = entries[i] || {};
+    if((entry.kind || 'thought') !== 'thought') continue;
+    var text = String(entry.text || entry.content || '');
+    if(!text) continue;
+    shown++;
+    html += '<div class="entry">'
+      + '<div class="entry-time">' + esc(dateOf(entry.ts || entry.created_at)) + '</div>'
+      + '<div class="entry-text">' + esc(text) + '</div>'
+      + '</div>';
+  }
+  view.innerHTML = shown ? html : '<div class="placeholder">Записей дневника пока нет.</div>';
+}
+
+function renderAutobiography(view){
+  var data = layerJson('L3');
+  var summary = typeof data === 'string' ? data : String((data && data.summary) || '');
+  var updatedAt = (data && typeof data === 'object') ? (data.updated_at || data.last_compressed) : 0;
+  var meta = [];
+  if(updatedAt) meta.push('\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e ' + dateOf(updatedAt));
+  var method = (data && typeof data === 'object') ? String(data.method || '') : '';
+  if(method === 'local_facts_only') meta.push('\u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e, \u0431\u0435\u0437 \u043c\u043e\u0434\u0435\u043b\u0438');
+  var factCount = (data && typeof data === 'object') ? Number(data.source_fact_count || 0) : 0;
+  if(factCount) meta.push('\u0444\u0430\u043a\u0442\u043e\u0432 ' + factCount);
+
+  var head = '<div class="autobio-head">'
+    + '<button class="btn mini" id="rebuildAutobio" type="button">\u041f\u0435\u0440\u0435\u0441\u043e\u0431\u0440\u0430\u0442\u044c</button>'
+    + '<div class="inline-status" id="autobioStatus"></div>'
+    + '</div>';
+
+  if(!summary.replace(/\s/g, '')){
+    view.innerHTML = head + '<div class="placeholder">\u0410\u0432\u0442\u043e\u0431\u0438\u043e\u0433\u0440\u0430\u0444\u0438\u044f \u0435\u0449\u0451 \u043d\u0435 \u0441\u043e\u0431\u0440\u0430\u043d\u0430. \u041d\u0430\u0436\u043c\u0438 \u00ab\u041f\u0435\u0440\u0435\u0441\u043e\u0431\u0440\u0430\u0442\u044c\u00bb.</div>';
+  }else{
+    view.innerHTML = head + '<div class="card">'
+      + (meta.length ? '<div class="fact-meta" style="margin-top:0;margin-bottom:8px">' + esc(meta.join(' \u00b7 ')) + '</div>' : '')
+      + '<p class="summary">' + esc(summary) + '</p>'
+      + '</div>';
+  }
+  var button = $('rebuildAutobio');
+  if(button) button.addEventListener('click', rebuildAutobiography);
+}
+
+function rebuildAutobiography(){
+  var button = $('rebuildAutobio');
+  if(button) button.disabled = true;
+  setStatus('autobioStatus', '\u041f\u0435\u0440\u0435\u0441\u0431\u0438\u0440\u0430\u044e \u043f\u043e \u0444\u0430\u043a\u0442\u0430\u043c\u2026', '');
+  try{
+    var raw = call('rebuildAutobiography', [], 'ERROR: \u043d\u0435\u0442 \u0441\u0432\u044f\u0437\u0438 \u0441 Ruri');
+    if(isErr(raw)){
+      setStatus('autobioStatus', errText(raw), 'bad');
+      if(button) button.disabled = false;
+      return;
+    }
+    var data = parseJson(raw, {});
+    if(!data || data.ok !== true){
+      setStatus('autobioStatus', (data && data.error) ? String(data.error) : '\u041d\u0435 \u043f\u043e\u043b\u0443\u0447\u0438\u043b\u043e\u0441\u044c.', 'bad');
+      if(button) button.disabled = false;
+      return;
+    }
+    renderAutobiography($('memoryView'));
+    setStatus('autobioStatus', '\u0413\u043e\u0442\u043e\u0432\u043e.', 'good');
+  }catch(error){
+    setStatus('autobioStatus', String(error && error.message ? error.message : error), 'bad');
+    if(button) button.disabled = false;
+  }
+}
+
+/* Emotion channel names and the mood label derived from them.
+   Kept in one place: renderEmotions and the header status both read it. */
+var EMOTION_NAMES = {
+  joy: '\u0440\u0430\u0434\u043e\u0441\u0442\u044c', affection: '\u043d\u0435\u0436\u043d\u043e\u0441\u0442\u044c',
+  anger: '\u0437\u043b\u043e\u0441\u0442\u044c', sadness: '\u0433\u0440\u0443\u0441\u0442\u044c',
+  anxiety: '\u0442\u0440\u0435\u0432\u043e\u0433\u0430', interest: '\u0438\u043d\u0442\u0435\u0440\u0435\u0441',
+  boredom: 'boredom', lust: 'lust',
+  fatigue: '\u0443\u0441\u0442\u0430\u043b\u043e\u0441\u0442\u044c', longing: '\u0442\u043e\u0441\u043a\u0430'
+};
+
+function moodFrom(values){
+  function v(k){ return Number(values && values[k]) || 0; }
+  if(v('anger') > 60 && v('sadness') > 50) return '\u043e\u0431\u0438\u0436\u0435\u043d\u043d\u0430\u044f';
+  if(v('anger') > 60) return '\u0440\u0430\u0437\u0434\u0440\u0430\u0436\u0451\u043d\u043d\u0430\u044f';
+  if(v('sadness') > 60) return '\u0433\u0440\u0443\u0441\u0442\u043d\u0430\u044f';
+  if(v('longing') > 60) return '\u0442\u043e\u0441\u043a\u0443\u044e\u0449\u0430\u044f';
+  if(v('anxiety') > 60) return '\u0442\u0440\u0435\u0432\u043e\u0436\u043d\u0430\u044f';
+  if(v('joy') > 60 && v('affection') > 60) return '\u043b\u0430\u0441\u043a\u043e\u0432\u0430\u044f';
+  if(v('interest') > 60) return '\u0443\u0432\u043b\u0435\u0447\u0451\u043d\u043d\u0430\u044f';
+  if(v('boredom') > 60) return '\u0441\u043a\u0443\u0447\u0430\u044e\u0449\u0430\u044f';
+  if(v('lust') > 60) return '\u0442\u043e\u043c\u043d\u0430\u044f';
+  if(v('fatigue') > 70) return '\u0443\u0441\u0442\u0430\u0432\u0448\u0430\u044f';
+  return '\u0441\u043e\u0431\u0440\u0430\u043d\u043d\u0430\u044f';
+}
+
+function renderEmotions(view){
+  var state = layerJson('EMO');
+  if(!state || typeof state !== 'object') state = {};
+  var values = (state.values && typeof state.values === 'object') ? state.values : state;
+  var keys = [];
+  for(var key in values){
+    if(Object.prototype.hasOwnProperty.call(values, key) && typeof values[key] === 'number') keys.push(key);
+  }
+  keys.sort();
+  if(!keys.length){
+    view.innerHTML = '<div class="placeholder">\u042d\u043c\u043e\u0446\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u043e\u0435 \u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u0435 \u043f\u043e\u043a\u0430 \u043d\u0435 \u0437\u0430\u043f\u0438\u0441\u0430\u043d\u043e.</div>';
+    return;
+  }
+  var html = '<div class="card"><div class="mood-line">\u041d\u0430\u0441\u0442\u0440\u043e\u0435\u043d\u0438\u0435: <b>'
+    + esc(moodFrom(values)) + '</b></div>';
+  for(var i = 0; i < keys.length; i++){
+    var value = Math.max(0, Math.min(100, Math.round(Number(values[keys[i]]) || 0)));
+    html += '<div class="mood-row">'
+      + '<span class="mood-name">' + esc(EMOTION_NAMES[keys[i]] || keys[i]) + '</span>'
+      + '<span class="mood-bar"><span class="mood-fill" style="width:' + value + '%"></span></span>'
+      + '<span class="mood-value">' + value + '</span>'
+      + '</div>';
+  }
+  if(state.updated_at){
+    html += '<div class="fact-meta" style="margin-top:10px">\u041e\u0431\u043d\u043e\u0432\u043b\u0435\u043d\u043e '
+      + esc(dateOf(state.updated_at)) + '</div>';
+  }
+  view.innerHTML = html + '</div>';
+}
+
+/* Her self-description: identity, capabilities and known limits. */
+function renderSelfModel(view){
+  var data = layerJson('SELF');
+  if(!data || typeof data !== 'object' || !Object.keys(data).length){
+    view.innerHTML = '<div class="placeholder">\u0421\u0430\u043c\u043e\u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u043f\u043e\u043a\u0430 \u043d\u0435 \u0441\u043e\u0431\u0440\u0430\u043d\u043e.</div>';
+    return;
+  }
+  function listBlock(title, items){
+    if(!isArray(items) || !items.length) return '';
+    var out = '<div class="self-block"><div class="self-title">' + esc(title) + '</div><ul class="self-list">';
+    for(var i = 0; i < items.length; i++) out += '<li>' + esc(String(items[i])) + '</li>';
+    return out + '</ul></div>';
+  }
+  var html = '<div class="card">';
+  var identity = String(data.identity || '');
+  if(identity) html += '<div class="mood-line">' + esc(identity) + '</div>';
+  html += listBlock('\u0423\u043c\u0435\u044e', data.known_capabilities);
+  html += listBlock('\u041e\u0433\u0440\u0430\u043d\u0438\u0447\u0435\u043d\u0438\u044f', data.limitations);
+  var focus = String(data.current_focus || '');
+  if(focus) html += '<div class="fact-meta">\u0424\u043e\u043a\u0443\u0441: ' + esc(focus) + '</div>';
+  view.innerHTML = html + '</div>';
+}
+
+function renderLifeState(view){
+  var data = layerJson('L4');
+  if(!data || typeof data !== 'object' || isArray(data) || !Object.keys(data).length){
+    view.innerHTML = '<div class="placeholder">Состояние пока пусто.</div>';
+    return;
+  }
+  var keys = [];
+  for(var key in data){
+    if(Object.prototype.hasOwnProperty.call(data, key)) keys.push(key);
+  }
+  keys.sort();
+  var html = '<div class="card">';
+  for(var i = 0; i < keys.length; i++){
+    var value = data[keys[i]];
+    var shown;
+    if(value === null || value === undefined){
+      shown = '—';
+    }else if(typeof value === 'object'){
+      try{ shown = JSON.stringify(value, null, 2); }catch(e){ shown = String(value); }
+    }else{
+      shown = String(value);
+    }
+    var mono = (typeof value === 'object' && value !== null) ? ' mono' : '';
+    html += '<div class="kv"><span class="kv-k">' + esc(keys[i]) + '</span>'
+      + '<span class="kv-v' + mono + '">' + esc(shown) + '</span></div>';
+  }
+  html += '</div>';
+  view.innerHTML = html;
+}
+
+/* ======================================================================
+   НАСТРОЙКИ: подключение
+   ====================================================================== */
+function findRouteModel(cfg){
+  var models = (cfg && isArray(cfg.models)) ? cfg.models : [];
+  var i;
+  for(i = 0; i < models.length; i++){
+    if(models[i] && String(models[i].id || '') === 'routeway') return models[i];
+  }
+  for(i = 0; i < models.length; i++){
+    if(models[i] && String(models[i].model || '').indexOf('meromero') >= 0) return models[i];
+  }
+  return null;
+}
+
+function hasKeyNow(cfg, route){
+  if(cfg && cfg.has_key === true) return true;
+  if(!route) return false;
+  if(route.has_key === true) return true;
+  if(route.api_key_hint) return true;
+  if(route.api_key) return true;
+  return false;
+}
+
+function loadConnection(){
+  // Presence comes from the keystore slot, not from the active route entry: the config holds one
+  // entry (the active provider), so the old check reported "no key" while the key was still saved.
+  var state = parseJson(call('routewayKeyState', [], '{}'), {});
+  if(!state || typeof state !== 'object') state = {};
+  var known = state.has_key === true;
+  setText($('keyState'), known
+    ? 'Ключ задан. Сам ключ приложение никогда не показывает.'
+    : 'Ключ не задан. Вставь ключ Routeway, чтобы Рури могла отвечать.');
+  var input = $('keyInput');
+  if(input) input.value = '';
+}
+
+function saveKey(){
+  var input = $('keyInput');
+  var key = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!key){ setStatus('keyStatus', 'Введи ключ.', 'bad'); return; }
+  // Saved straight into the provider's own keystore slot, so it works whatever else is selected.
+  var saved = call('setRoutewayKey', [key], 'ERROR: мост Ruri недоступен');
+  if(isErr(saved)){ setStatus('keyStatus', 'Ключ не сохранён: ' + errText(saved), 'bad'); return; }
+  if(input) input.value = '';
+  setStatus('keyStatus', 'Ключ сохранён.', 'good');
+  loadConnection();
+  refreshStatus();
+}
+
+function setStatus(id, message, tone){
+  var node = $(id);
+  if(!node) return;
+  node.className = 'inline-status' + (tone ? ' ' + tone : '');
+  node.textContent = String(message || '');
+}
+
+/* ======================================================================
+   НАСТРОЙКИ: личность
+   ====================================================================== */
+/* Active provider model: free tier or the paid 31B variant. */
+function loadCloseRouter(){
+  var data = parseJson(call('closeRouterKeyState', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  var block = $('closerouterBlock');
+  var select = $('modelVariant');
+  var active = select && select.value === 'closerouter';
+  if(block) setHidden(block, !active);
+  var model = $('closeRouterModelInput');
+  if(model && !model.value) model.value = String(data.model || '');
+  if(active){
+    var hasKey = data.has_key === true;
+    var hasModel = String(data.model || '').replace(/\s/g, '') !== '';
+    if(!hasKey && !hasModel){
+      setStatus('closeRouterKeyStatus', 'Нужны ключ и идентификатор модели — вставь оба.', 'bad');
+    }else if(!hasKey){
+      setStatus('closeRouterKeyStatus', 'Модель выбрана, но ключ closerouter не задан.', 'bad');
+    }else if(!hasModel){
+      setStatus('closeRouterKeyStatus', 'Ключ сохранён, но идентификатор модели не задан — без него запросы не уйдут.', 'bad');
+    }else{
+      setStatus('closeRouterKeyStatus', 'Всё готово: ключ и модель заданы.', 'good');
+    }
+  }
+}
+
+function saveCloseRouterKey(){
+  var input = $('closeRouterKeyInput');
+  var key = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!key){ setStatus('closeRouterKeyStatus', 'Ключ пуст.', 'bad'); return; }
+  var result = call('setCloseRouterKey', [key], 'ERROR');
+  if(isErr(result)){ setStatus('closeRouterKeyStatus', errText(result), 'bad'); return; }
+  if(input) input.value = '';
+  setStatus('closeRouterKeyStatus', 'Ключ сохранён.', 'good');
+  loadCloseRouter();
+  refreshStatus();
+}
+
+function saveCloseRouterModel(){
+  var input = $('closeRouterModelInput');
+  var value = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!value){ setStatus('closeRouterKeyStatus', 'Вставь идентификатор модели.', 'bad'); return; }
+  var result = call('setCloseRouterModelId', [value], 'ERROR');
+  if(isErr(result)){ setStatus('closeRouterKeyStatus', errText(result), 'bad'); return; }
+  setStatus('closeRouterKeyStatus', 'Модель сохранена.', 'good');
+  refreshStatus();
+}
+
+function loadRouterai(){
+  var data = parseJson(call('routeraiKeyState', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  var block = $('routeraiBlock');
+  var select = $('modelVariant');
+  var isRouterai = select && select.value === 'routerai';
+  if(block) setHidden(block, !isRouterai);
+  var model = $('routeraiModelInput');
+  if(model && !model.value) model.value = String(data.model || '');
+  if(isRouterai){
+    var hasKey = data.has_key === true;
+    var hasModel = String(data.model || '').replace(/\s/g, '') !== '';
+    if(!hasKey && !hasModel){
+      setStatus('routeraiKeyStatus', 'Нужны ключ и идентификатор модели — вставь оба.', 'bad');
+    }else if(!hasKey){
+      setStatus('routeraiKeyStatus', 'Модель выбрана, но ключ routerai не задан.', 'bad');
+    }else if(!hasModel){
+      setStatus('routeraiKeyStatus', 'Ключ сохранён, но идентификатор модели не задан — без него запросы не уйдут.', 'bad');
+    }else{
+      setStatus('routeraiKeyStatus', 'Всё готово: ключ и модель заданы.', 'good');
+    }
+  }
+}
+
+function saveRouteraiKey(){
+  var input = $('routeraiKeyInput');
+  var key = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!key){ setStatus('routeraiKeyStatus', 'Ключ пуст.', 'bad'); return; }
+  var result = call('setRouteraiKey', [key], 'ERROR');
+  if(isErr(result)){ setStatus('routeraiKeyStatus', errText(result), 'bad'); return; }
+  if(input) input.value = '';
+  setStatus('routeraiKeyStatus', 'Ключ сохранён.', 'good');
+  loadRouterai();
+  refreshStatus();
+}
+
+function saveRouteraiModel(){
+  var input = $('routeraiModelInput');
+  var value = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!value){ setStatus('routeraiKeyStatus', 'Вставь идентификатор модели.', 'bad'); return; }
+  var result = call('setRouteraiModelId', [value], 'ERROR');
+  if(isErr(result)){ setStatus('routeraiKeyStatus', errText(result), 'bad'); return; }
+  setStatus('routeraiKeyStatus', 'Модель сохранена.', 'good');
+  refreshStatus();
+}
+
+function loadSerper(){
+  var data = parseJson(call('serperKeyState', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  if(data.has_key === true){
+    setStatus('serperKeyStatus', 'Ключ поиска сохранён — веб-поиск доступен.', 'good');
+  }else{
+    setStatus('serperKeyStatus', 'Ключ поиска не задан — веб-поиск выключен.', 'bad');
+  }
+}
+
+function saveSerperKey(){
+  var input = $('serperKeyInput');
+  var key = input ? String(input.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!key){ setStatus('serperKeyStatus', 'Ключ пуст.', 'bad'); return; }
+  var result = call('setSerperKey', [key], 'ERROR');
+  if(isErr(result)){ setStatus('serperKeyStatus', errText(result), 'bad'); return; }
+  if(input) input.value = '';
+  setStatus('serperKeyStatus', 'Ключ сохранён.', 'good');
+  loadSerper();
+  refreshStatus();
+}
+
+// Whitelist, not a chain of != checks: every new provider used to collapse back to
+// 'free' here because the condition was written per-provider and forgotten.
+var KNOWN_VARIANTS = ['free', 'paid', 'routerai', 'closerouter'];
+
+function loadModelVariant(){
+  var variant = String(call('modelVariant', [], 'free') || 'free');
+  if(KNOWN_VARIANTS.indexOf(variant) === -1) variant = 'free';
+  var select = $('modelVariant');
+  if(select) select.value = variant;
+  var input = $('paidModelInput');
+  if(input) input.value = String(call('paidModelId', [], '') || '');
+  var labels = {
+    free: 'Активна бесплатная модель.',
+    paid: 'Активна платная модель.',
+    routerai: 'Активен routerai.ru — нужны ключ и id модели.',
+    closerouter: 'Активен closerouter.dev — нужны ключ и id модели.'
+  };
+  setStatus('modelStatus', labels[variant] || '', variant === 'free' ? '' : 'good');
+}
+
+function changeModelVariant(){
+  var select = $('modelVariant');
+  if(!select) return;
+  var result = call('setModelVariant', [select.value], 'ERROR: \u043d\u0435\u0442 \u0441\u0432\u044f\u0437\u0438 \u0441 Ruri');
+  if(isErr(result)){ setStatus('modelStatus', errText(result), 'bad'); return; }
+  loadModelVariant();
+  loadRouterai();
+  loadCloseRouter();
+  refreshStatus();
+}
+
+function savePaidModelId(){
+  var input = $('paidModelInput');
+  if(!input) return;
+  var value = String(input.value || '').replace(/^\s+|\s+$/g, '');
+  if(!value){ setStatus('modelStatus', '\u0412\u0441\u0442\u0430\u0432\u044c \u0438\u0434\u0435\u043d\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u043e\u0440.', 'bad'); return; }
+  var result = call('setPaidModelId', [value], 'ERROR: \u043d\u0435\u0442 \u0441\u0432\u044f\u0437\u0438 \u0441 Ruri');
+  if(isErr(result)){ setStatus('modelStatus', errText(result), 'bad'); return; }
+  setStatus('modelStatus', '\u0418\u0434\u0435\u043d\u0442\u0438\u0444\u0438\u043a\u0430\u0442\u043e\u0440 \u0441\u043e\u0445\u0440\u0430\u043d\u0451\u043d.', 'good');
+  loadModelVariant();
+}
+
+function loadCharacter(){
+  var cfg = parseJson(readText('core/character.json'), {});
+  if(!cfg || typeof cfg !== 'object') cfg = {};
+  var style = '';
+  if(typeof cfg.style === 'string' && cfg.style) style = cfg.style;
+  else if(typeof cfg.speech_rules === 'string') style = cfg.speech_rules;
+  var name = $('charName');
+  var styleNode = $('charStyle');
+  if(name) name.value = String(cfg.name || '');
+  if(styleNode) styleNode.value = style;
+  var look = $('charAppearance');
+  if(look){
+    var appearance = parseJson(readText('core/appearance.json'), {});
+    if(!appearance || typeof appearance !== 'object') appearance = {};
+    look.value = typeof appearance.description === 'string' ? appearance.description : '';
+  }
+}
+
+/* Appearance changes she proposed. Nothing is applied until the Commander decides, so this is
+   the only place her body can change. */
+function loadAppearanceProposals(){
+  var box = $('appearanceProposals');
+  if(!box) return;
+  var data = parseJson(call('listAppearanceProposals', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  var pending = isArray(data.pending) ? data.pending : [];
+  var all = isArray(data.all) ? data.all : [];
+
+  var html = '';
+  if(!pending.length){
+    html += '<div class="placeholder">Предложений нет. Она выглядит так, как решено сейчас.</div>';
+  }
+  for(var i = 0; i < pending.length; i++){
+    var item = pending[i] || {};
+    var sources = isArray(item.source_event_ids) ? item.source_event_ids.length : 0;
+    html += '<div class="insight st-assumption">'
+      + '<div class="insight-head"><span class="insight-status">ЖДЁТ РЕШЕНИЯ</span>'
+      + '<span class="insight-meta">' + esc(dateOf(item.ts)) + '</span></div>'
+      + '<div class="entry-text"><b>' + esc(String(item.label || item.field || '')) + '</b>: '
+      + esc(String(item.value || '')) + '</div>'
+      + (item.previous ? '<div class="insight-meta">сейчас: ' + esc(String(item.previous)) + '</div>' : '')
+      + (item.reason ? '<div class="insight-note">почему: ' + esc(String(item.reason)) + '</div>' : '')
+      + '<div class="insight-meta">' + esc(String(item.origin || '')) + ' · оснований: ' + sources + '</div>'
+      + '<div class="row-actions">'
+      + '<button class="btn mini" type="button" data-look="approve" data-id="' + esc(item.id) + '">Одобрить</button>'
+      + '<button class="btn mini" type="button" data-look="reject" data-id="' + esc(item.id) + '">Отклонить</button>'
+      + '</div></div>';
+  }
+
+  var decided = [];
+  for(var j = 0; j < all.length; j++){
+    var done = all[j] || {};
+    if(done.status === 'pending') continue;
+    decided.push(done);
+    if(decided.length >= 5) break;
+  }
+  if(decided.length){
+    html += '<div class="insight-meta" style="margin-top:10px">Решённые:</div>';
+    for(var k = 0; k < decided.length; k++){
+      var entry = decided[k] || {};
+      var approved = entry.status === 'approved';
+      html += '<div class="insight st-' + esc(String(entry.status)) + '">'
+        + '<div class="insight-meta">' + esc(approved ? 'ОДОБРЕНО' : 'ОТКЛОНЕНО') + ' · '
+        + esc(String(entry.label || entry.field || '')) + ' · ' + esc(dateOf(entry.decided_at || entry.ts)) + '</div>'
+        + '<div class="entry-text">' + esc(String(entry.value || '')) + '</div>'
+        + (approved
+          ? '<div class="row-actions"><button class="btn mini" type="button" data-look="revert" data-id="'
+            + esc(entry.id) + '">Вернуть как было</button></div>'
+          : '')
+        + '</div>';
+    }
+  }
+  box.innerHTML = html;
+}
+
+function decideAppearance(action, id){
+  if(!action || !id) return;
+  var result;
+  if(action === 'approve') result = call('approveAppearanceProposal', [id], 'ERROR');
+  else if(action === 'revert') result = call('revertAppearanceChange', [id], 'ERROR');
+  else {
+    var reason = prompt('Почему отклоняется? Рури запомнит отказ и не предложит это снова.', '');
+    if(reason === null) return;
+    result = call('rejectAppearanceProposal', [id, String(reason || '')], 'ERROR');
+  }
+  if(isErr(result)){ setStatus('appearanceProposalsStatus', errText(result), 'bad'); return; }
+  var labels = { approve: 'Одобрено — это стало её внешностью.', reject: 'Отклонено.', revert: 'Возвращено как было.' };
+  setStatus('appearanceProposalsStatus', labels[action] || 'Готово.', 'good');
+  loadAppearanceProposals();
+  loadCharacter();
+}
+
+/* The scene-writing rules. Kept as raw JSON because the examples are free text the Commander
+   pastes himself; a field-by-field form would fight him over paragraphs. */
+function loadSceneRules(){
+  var box = $('sceneRules');
+  if(!box) return;
+  var raw = readText('core/scene_rules.json');
+  var parsed = parseJson(raw, null);
+  if(parsed && typeof parsed === 'object') box.value = JSON.stringify(parsed, null, 2);
+  else box.value = raw || '';
+}
+
+function saveSceneRules(){
+  var box = $('sceneRules');
+  if(!box) return;
+  var text = String(box.value || '').trim();
+  if(!text){ setStatus('sceneRulesStatus', 'Пусто — сохранять нечего.', 'bad'); return; }
+  var parsed = parseJson(text, null);
+  if(!parsed || typeof parsed !== 'object' || isArray(parsed)){
+    setStatus('sceneRulesStatus', 'Это не JSON-объект. Проверь кавычки и запятые.', 'bad');
+    return;
+  }
+  if(!isArray(parsed.examples)) parsed.examples = [];
+  if(!parsed.examples.length){
+    setStatus('sceneRulesStatus', 'Сохранено, но эталонов нет. Без примеров правила работают слабее — вставь 2–3 отрывка.', 'warn');
+  }
+  var result = call('write', ['core/scene_rules.json', JSON.stringify(parsed, null, 2)], 'ERROR');
+  if(isErr(result)){ setStatus('sceneRulesStatus', errText(result), 'bad'); return; }
+  if(!parsed.examples || !parsed.examples.length){
+    setStatus('sceneRulesStatus', 'Правила сохранены. Эталонов пока нет.', 'warn');
+  } else {
+    setStatus('sceneRulesStatus', 'Сохранено. Эталонов: ' + parsed.examples.length + '.', 'good');
+  }
+}
+
+function saveCharacter(){
+  var nameNode = $('charName');
+  var styleNode = $('charStyle');
+  var name = nameNode ? String(nameNode.value || '').replace(/^\s+|\s+$/g, '') : '';
+  var style = styleNode ? String(styleNode.value || '').replace(/^\s+|\s+$/g, '') : '';
+  if(!name){ setStatus('characterStatus', 'Имя не может быть пустым.', 'bad'); return; }
+  var cfg = parseJson(readText('core/character.json'), {});
+  if(!cfg || typeof cfg !== 'object') cfg = {};
+  cfg.name = name;
+  cfg.style = style;
+  if(Object.prototype.hasOwnProperty.call(cfg, 'speech_rules')) cfg.speech_rules = style;
+  var saved = call('write', ['core/character.json', JSON.stringify(cfg, null, 2)], 'ERROR: мост Ruri недоступен');
+  if(isErr(saved)){ setStatus('characterStatus', 'Не сохранено: ' + errText(saved), 'bad'); return; }
+  var lookNode = $('charAppearance');
+  if(lookNode){
+    var appearance = parseJson(readText('core/appearance.json'), {});
+    if(!appearance || typeof appearance !== 'object') appearance = {};
+    appearance.description = String(lookNode.value || '').replace(/^\s+|\s+$/g, '');
+    var savedLook = call('write', ['core/appearance.json', JSON.stringify(appearance, null, 2)], 'ERROR: bridge');
+    if(isErr(savedLook)){
+      setStatus('characterStatus', 'Личность сохранена, внешность — нет: ' + errText(savedLook), 'bad');
+      return;
+    }
+  }
+  setStatus('characterStatus', 'Сохранено.', 'good');
+}
+
+/* ======================================================================
+   НАСТРОЙКИ: резервные копии
+   ====================================================================== */
+function loadBackups(){
+  var data = parseJson(call('readAutomaticBackupStatus', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  var count = Number(data.count || 0);
+  var maximum = Number(data.maximum || 0);
+  var latest = String(data.latest_file || '');
+  var latestAt = data.latest_at;
+  var line = 'Копий: ' + count + (maximum ? ' из ' + maximum : '');
+  if(latest) line += ' · последняя: ' + latest;
+  if(latestAt) line += ' · ' + dateOf(latestAt);
+  setText($('backupState'), line);
+
+  var select = $('backupSelect');
+  if(!select) return;
+  var items = isArray(data.backups) ? data.backups : [];
+  var html = '';
+  if(!items.length){
+    html = '<option value="">Копий пока нет</option>';
+  }else{
+    for(var i = 0; i < items.length; i++){
+      var item = items[i] || {};
+      var name = String(item.name || '');
+      var size = Math.round(Number(item.size_bytes || 0) / 1024);
+      html += '<option value="' + esc(name) + '">' + esc(name + ' · ' + size + ' КБ') + '</option>';
+    }
+  }
+  select.innerHTML = html;
+}
+
+function selectedBackup(){
+  var select = $('backupSelect');
+  var name = select ? String(select.value || '') : '';
+  if(!name) setStatus('backupStatus', 'Сначала выбери копию.', 'bad');
+  return name;
+}
+
+function createBackup(){
+  setStatus('backupStatus', 'Создаю копию…', '');
+  var result = call('createAutomaticBackupNow', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){ setStatus('backupStatus', 'Копия не создана: ' + errText(result), 'bad'); return; }
+  var data = parseJson(result, {});
+  setStatus('backupStatus', 'Копия создана: ' + dash(data.file), 'good');
+  loadBackups();
+}
+
+function verifyBackup(){
+  var name = selectedBackup();
+  if(!name) return;
+  setStatus('backupStatus', 'Проверяю копию…', '');
+  var result = call('verifyAutomaticBackup', [name], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){ setStatus('backupStatus', 'Проверка не выполнена: ' + errText(result), 'bad'); return; }
+  var data = parseJson(result, {});
+  if(data.valid === true) setStatus('backupStatus', 'Копия исправна. Файлов: ' + dash(data.files) + '.', 'good');
+  else setStatus('backupStatus', 'Проверка не пройдена: ' + dash(data.error), 'bad');
+}
+
+function restoreBackup(){
+  var name = selectedBackup();
+  if(!name) return;
+  if(!confirm('Восстановить память из копии ' + name + '? Текущая память будет заменена.')) return;
+  setStatus('backupStatus', 'Восстанавливаю…', '');
+  var result = call('restoreAutomaticBackup', [name], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){ setStatus('backupStatus', 'Восстановление не выполнено: ' + errText(result), 'bad'); return; }
+  var data = parseJson(result, {});
+  setStatus('backupStatus', 'Восстановлено. Файлов: ' + dash(data.files) + '.', 'good');
+  refreshEverything();
+}
+
+/* ======================================================================
+   НАСТРОЙКИ: диагностика
+   ====================================================================== */
+function kvRow(label, value){
+  return '<div class="kv"><span class="kv-k">' + esc(label) + '</span><span class="kv-v">' + esc(dash(value)) + '</span></div>';
+}
+
+function yesNo(value){
+  if(value === true) return 'да';
+  if(value === false) return 'нет';
+  return '—';
+}
+
+function routeKeyState(route){
+  if(!route || typeof route !== 'object') return '—';
+  if(route.has_key === true) return 'задан';
+  if(route.has_key === false) return 'не задан';
+  return '—';
+}
+
+function renderDiagState(){
+  var box = $('diagState');
+  if(!box) return;
+  var data = parseJson(call('getDiagnostics', [], '{}'), {});
+  if(!data || typeof data !== 'object' || !Object.keys(data).length){
+    box.innerHTML = '<div class="placeholder">Состояние недоступно.</div>';
+    return;
+  }
+  var net = data.network || {};
+  var route = data.route || {};
+  var queue = data.queue || {};
+  var memory = data.memory || {};
+  var backups = data.backups || {};
+  var attempt = data.last_attempt || {};
+  var html = '<div class="kv" style="border-top:0;padding-top:12px">'
+    + '<span class="kv-k">СОСТОЯНИЕ</span><span class="kv-v">' + esc(dateOf(data.generated_at)) + '</span></div>';
+  html += kvRow('Сеть', yesNo(net.online) + (net.vpn === true ? ' · VPN включён' : ''));
+  html += kvRow('Подключение', route.name || '—');
+  html += kvRow('Адрес', route.base_url || '—');
+  html += kvRow('Ключ', routeKeyState(route));
+  html += kvRow('Нужен VPN', yesNo(route.needs_vpn));
+  html += kvRow('Очередь', dash(queue.pending) + (queue.last_error_kind ? ' · ' + kindLabel(queue.last_error_kind) : ''));
+  html += kvRow('Память', dash(memory.l0_size_kb) + ' КБ · фактов ' + dash(memory.l1_facts_count) + ' · запись ' + dateOf(memory.l0_last_append_at));
+  html += kvRow('Копии', dash(backups.automatic_count) + ' · последняя ' + dateOf(backups.latest_copy_at));
+  html += kvRow('Последняя попытка', dash(attempt.result) + (attempt.http_status !== null && attempt.http_status !== undefined ? ' · HTTP ' + attempt.http_status : '')
+    + (attempt.error_kind ? ' · ' + kindLabel(attempt.error_kind) : ''));
+  if(attempt.explanation) html += kvRow('Объяснение', attempt.explanation);
+  box.innerHTML = html;
+}
+
+function liveDiagHtml(data){
+  var ok = data.ok === true;
+  var net = data.network || {};
+  var route = data.route || {};
+  var stages = isArray(data.stages) ? data.stages : [];
+  var html = '<div class="verdict ' + (ok ? 'ok' : 'bad') + '">'
+    + esc(data.verdict || (ok ? 'Соединение работает.' : 'Проверка не пройдена.')) + '</div>';
+  html += '<div class="kv-block" style="margin-top:10px">';
+  html += kvRow('Сеть', yesNo(net.online) + (net.vpn === true ? ' · VPN включён' : ''));
+  html += kvRow('Подключение', route.name || '—');
+  html += kvRow('Адрес', route.base_url || '—');
+  html += kvRow('Ключ', routeKeyState(route));
+  html += kvRow('HTTP', (data.http_status === null || data.http_status === undefined) ? '—' : String(data.http_status));
+  if(data.error_kind) html += kvRow('Ошибка', kindLabel(data.error_kind));
+  html += '</div>';
+
+  if(stages.length){
+    html += '<div class="stages">';
+    for(var i = 0; i < stages.length; i++){
+      var stage = stages[i] || {};
+      var cls = stage.ok === true ? 'ok' : (stage.ok === false ? 'bad' : 'skip');
+      var icon = stage.ok === true ? '✔' : (stage.ok === false ? '✕' : '—');
+      var ms = (stage.ms === null || stage.ms === undefined) ? '—' : (String(stage.ms) + ' мс');
+      html += '<div class="stage ' + cls + '">'
+        + '<span class="stage-icon">' + icon + '</span>'
+        + '<span class="stage-name">' + esc(stage.name || '—') + '</span>'
+        + '<span class="stage-ms">' + esc(ms) + '</span>'
+        + '<span class="stage-detail">' + esc(stage.detail || '—') + '</span>'
+        + '</div>';
+    }
+    html += '</div>';
+  }else{
+    html += '<div class="placeholder" style="margin-top:12px">Стадии проверки не пришли.</div>';
+  }
+
+  var tail = isArray(data.log_tail) ? data.log_tail : [];
+  if(tail.length){
+    html += '<details class="tail"><summary>Журнал проверки</summary>';
+    for(var j = 0; j < tail.length; j++){
+      html += '<div class="sys-note mono" style="font-family:var(--mono);font-size:10.5px">' + esc(tail[j]) + '</div>';
+    }
+    html += '</details>';
+  }
+  return html;
+}
+
+function runLiveDiagnostics(){
+  var button = $('diagRun');
+  var out = $('diagResult');
+  if(!out) return;
+  if(button) button.disabled = true;
+  setText($('diagHint'), 'Проверяю соединение… это может занять до 20 секунд.');
+  out.innerHTML = '<div class="placeholder" style="margin-top:12px">Проверяю…</div>';
+  setTimeout(function(){
+    var raw = call('runDiagnostics', [], '');
+    if(button) button.disabled = false;
+    setText($('diagHint'), 'Живая проверка делает настоящий сетевой запрос — до 20 секунд.');
+    if(!raw){
+      out.innerHTML = '<div class="placeholder" style="margin-top:12px">Проверка не вернула данные.</div>';
+      return;
+    }
+    var data = parseJson(raw, null);
+    if(!data || typeof data !== 'object'){
+      out.innerHTML = '<div class="placeholder" style="margin-top:12px">Ответ проверки не разобран: '
+        + esc(String(raw).slice(0, 400)) + '</div>';
+      return;
+    }
+    out.innerHTML = liveDiagHtml(data);
+    renderDiagState();
+  }, 80);
+}
+
+/* Journal composition. The bridge existed but nothing called it, so the raw index — how many
+   events of each type the journal holds — was invisible even though it is the cheapest way to
+   see whether she is actually living. */
+function journalIndexSummary(){
+  var index = parseJson(call('rawJournalIndex', [], '{}'), {});
+  if(!index || typeof index !== 'object' || !index.by_type) return '';
+  var types = index.by_type;
+  var parts = [];
+  for(var key in types){
+    if(!Object.prototype.hasOwnProperty.call(types, key)) continue;
+    var bucket = types[key] || {};
+    parts.push(key + ': ' + String(bucket.count || 0));
+  }
+  if(!parts.length) return '';
+  return 'Журнал: ' + String(index.lines || 0) + ' записей, ' + String(index.bytes || 0)
+    + ' байт. ' + parts.sort().join(', ');
+}
+
+function toggleDiagLog(){
+  var box = $('diagLogBox');
+  var button = $('diagLog');
+  if(!box) return;
+  if(!box.hasAttribute('hidden')){
+    setHidden(box, true);
+    if(button) setText(button, 'Показать журнал');
+    return;
+  }
+  var summary = journalIndexSummary();
+  if(box && summary) box.setAttribute('data-journal', summary);
+  var lines = parseJson(call('readDiagnosticsLog', [], '[]'), []);
+  if(!isArray(lines) || !lines.length){
+    box.innerHTML = '<div class="placeholder">Журнал пуст.</div>';
+  }else{
+    var html = '';
+    for(var i = lines.length - 1; i >= 0; i--) html += '<div class="log-line">' + esc(lines[i]) + '</div>';
+    box.innerHTML = html;
+  }
+  setHidden(box, false);
+  if(button) setText(button, 'Скрыть журнал');
+}
+
+/* ======================================================================
+   НАСТРОЙКИ: данные
+   ====================================================================== */
+function layerText(layer, fallback){
+  var value = call('readMemoryLayer', [layer], fallback);
+  if(isErr(value)) return fallback;
+  return String(value === null || value === undefined ? fallback : value);
+}
+
+function exportData(){
+  setStatus('dataStatus', 'Собираю архив…', '');
+  var parts = {};
+  var l0 = parseJson(layerText('L0', '[]'), []);
+  var lines = [];
+  if(isArray(l0)){
+    for(var i = 0; i < l0.length; i++){
+      try{ lines.push(JSON.stringify(l0[i])); }catch(e){}
+    }
+  }
+  parts['memory/L0_raw.jsonl'] = lines.join('\n');
+  parts['memory/L1_facts.json'] = layerText('L1', '{}');
+  parts['memory/L2_diary.json'] = layerText('L2', '{}');
+  parts['memory/L3_summary.json'] = layerText('L3', '{}');
+  parts['memory/L4_state.json'] = layerText('L4', '{}');
+  var character = readText('core/character.json');
+  if(character) parts['core/character.json'] = character;
+
+  var result = call('exportArchive', [JSON.stringify(parts)], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){ setStatus('dataStatus', 'Экспорт не удался: ' + errText(result), 'bad'); return; }
+  setStatus('dataStatus', 'Архив собран. Выбери, куда его сохранить.', 'good');
+}
+
+function importData(file){
+  if(!file) return;
+  var reader = new FileReader();
+  reader.onload = function(event){
+    var text = String((event && event.target && event.target.result) || '');
+    var parsed = parseJson(text, null);
+    if(!parsed || typeof parsed !== 'object'){
+      setStatus('dataStatus', 'Файл не похож на архив памяти.', 'bad');
+      return;
+    }
+    var result = call('importArchive', [text], 'ERROR: мост Ruri недоступен');
+    if(isErr(result)){ setStatus('dataStatus', 'Импорт не удался: ' + errText(result), 'bad'); return; }
+    setStatus('dataStatus', 'Память восстановлена из архива.', 'good');
+    refreshEverything();
+  };
+  reader.onerror = function(){ setStatus('dataStatus', 'Не удалось прочитать файл.', 'bad'); };
+  reader.readAsText(file);
+}
+
+/* ======================================================================
+   ОБЩЕЕ
+   ====================================================================== */
+/* ----------------------------------------------------------------------
+   Документы: отправляем файл в нативную часть в base64.
+   ---------------------------------------------------------------------- */
+function loadVisionStatus(){
+  var data = parseJson(call('visionStatus', [], '{}'), {});
+  if(!data || typeof data !== 'object') data = {};
+  var line = String(data.line || '');
+  var tone = data.supported === 'true' ? 'good' : (data.supported === 'false' ? 'bad' : '');
+  setStatus('visionStatus', line || 'Изображения: не проверялись.', tone);
+}
+
+function checkVision(){
+  setStatus('visionStatus', 'Проверяю…', '');
+  var raw = call('checkVisionSupport', [], 'ERROR');
+  if(isErr(raw)){ setStatus('visionStatus', errText(raw), 'bad'); return; }
+  var data = parseJson(raw, {});
+  setStatus('visionStatus', String((data && data.line) || 'Проверено.'),
+    data && data.supported === true ? 'good' : 'bad');
+}
+
+function uploadImage(file){
+  if(!file) return;
+  var reader = new FileReader();
+  reader.onload = function(event){
+    try{
+      var dataUrl = String(event.target.result || '');
+      var base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+      var raw = call('describeImage', [file.name, base64], 'ERROR');
+      if(isErr(raw)){ alert('Не удалось обработать изображение: ' + errText(raw)); return; }
+      var data = parseJson(raw, {});
+      if(!data || data.ok !== true){
+        alert((data && data.error) ? String(data.error) : 'Не удалось описать изображение.');
+        return;
+      }
+      var text = '[изображение ' + String(data.name || file.name) + '] ' + String(data.text || '');
+      var id = 'm' + Date.now() + Math.random().toString(36).slice(2, 10);
+      // The old code called a helper that never existed in this page, so attaching an image threw
+      // ReferenceError every time and the description was never stored — the turn never started.
+      var payload = JSON.stringify({ type: 'message', who: 'commander', text: text, id: id });
+      var saved = call('appendEvent', [payload], 'ERROR');
+      if(isErr(saved)){ alert('Изображение не сохранено: ' + errText(saved)); return; }
+      var sent = call('completeChat', ['auto', id], 'ERROR');
+      if(isErr(sent)) alert(errText(sent));
+      refreshChat(false, true);
+    }catch(error){
+      alert('Ошибка изображения: ' + String(error && error.message ? error.message : error));
+    }
+  };
+  reader.onerror = function(){ alert('Не удалось прочитать файл изображения.'); };
+  reader.readAsDataURL(file);
+}
+
+function loadDocuments(){
+  var box = $('docList');
+  if(!box) return;
+  var names = parseJson(call('listDocuments', [], '[]'), []);
+  if(!isArray(names) || !names.length){
+    box.innerHTML = '<div class="placeholder">Документов пока нет.</div>';
+    return;
+  }
+  var html = '';
+  for(var i = 0; i < names.length; i++){
+    var name = String(names[i] || '');
+    if(!name) continue;
+    html += '<div class="doc-row"><span class="doc-name">' + esc(name) + '</span>'
+      + '<button class="btn mini doc-del" type="button" data-name="' + esc(name) + '">×</button></div>';
+  }
+  box.innerHTML = html;
+  each(box.querySelectorAll('.doc-del'), function(btn){
+    btn.addEventListener('click', function(){
+      var name = btn.getAttribute('data-name');
+      var result = call('deleteDocument', [name], 'ERROR');
+      if(isErr(result)){ setStatus('docStatus', errText(result), 'bad'); return; }
+      loadDocuments();
+    });
+  });
+}
+
+function uploadDocument(file){
+  if(!file) return;
+  var status = $('docStatus');
+  setStatus('docStatus', 'Читаю файл…', '');
+  var reader = new FileReader();
+  reader.onload = function(event){
+    try{
+      var dataUrl = String(event.target.result || '');
+      var base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+      var result = call('saveDocument', [file.name, base64], 'ERROR');
+      if(isErr(result)){ setStatus('docStatus', errText(result), 'bad'); return; }
+      var data = parseJson(result, {});
+      if(!data || data.ok !== true){
+        setStatus('docStatus', (data && data.error) ? String(data.error) : 'Не получилось.', 'bad');
+        return;
+      }
+      setStatus('docStatus', 'Загружено: ' + String(data.name || file.name)
+        + ' · страниц: ' + String(data.pages || 0), 'good');
+      loadDocuments();
+    }catch(error){
+      setStatus('docStatus', String(error && error.message ? error.message : error), 'bad');
+    }
+  };
+  reader.onerror = function(){ setStatus('docStatus', 'Не удалось прочитать файл.', 'bad'); };
+  reader.readAsDataURL(file);
+}
+
+function loadBackground(){
+  var allowed = call('isIgnoringBatteryOptimizations', [], false);
+  if(allowed === true){
+    setStatus('batteryStatus', 'Разрешено. Рури активна и с выключенным экраном.', 'good');
+    setHidden($('batteryAllow'), true);
+  }else{
+    setStatus('batteryStatus', 'Ограничение активно: система может откладывать её мысли и повторы ответа.', 'bad');
+    setHidden($('batteryAllow'), false);
+  }
+}
+
+function allowBackground(){
+  var result = call('requestIgnoreBatteryOptimizations', [], 'ERROR: не удалось открыть настройки');
+  if(isErr(result)){ setStatus('batteryStatus', errText(result), 'bad'); return; }
+  setStatus('batteryStatus', 'Подтверди разрешение в системном окне и вернись назад.', '');
+}
+
+function refreshSettings(){
+  loadConnection();
+  loadSceneRules();
+  loadAppearanceProposals();
+  loadModelVariant();
+  loadRouterai();
+  loadCloseRouter();
+  loadSerper();
+  loadCharacter();
+  loadBackups();
+  loadDocuments();
+  loadVisionStatus();
+  loadBackground();
+  renderDiagState();
+}
+
+function refreshEverything(){
+  refreshChat(false, false);
+  refreshQueue();
+  refreshSettings();
+  if(memoryState.chip) loadMemory();
+}
+
+$('batteryAllow').addEventListener('click', allowBackground);
+$('pickDocument').addEventListener('click', function(){ $('docFile').click(); });
+$('checkVision').addEventListener('click', checkVision);
+$('pickImage').addEventListener('click', function(){ $('imageFile').click(); });
+$('imageFile').addEventListener('change', function(){
+  var input = $('imageFile');
+  var file = input && input.files && input.files[0] ? input.files[0] : null;
+  if(input) input.value = '';
+  uploadImage(file);
+});
+$('docFile').addEventListener('change', function(){
+  var input = $('docFile');
+  var file = input && input.files && input.files[0] ? input.files[0] : null;
+  if(input) input.value = '';
+  uploadDocument(file);
+});
+$('modelVariant').addEventListener('change', changeModelVariant);
+$('savePaidModel').addEventListener('click', savePaidModelId);
+$('saveRouteraiKey').addEventListener('click', saveRouteraiKey);
+$('saveRouteraiModel').addEventListener('click', saveRouteraiModel);
+$('saveCloseRouterKey').addEventListener('click', saveCloseRouterKey);
+$('saveCloseRouterModel').addEventListener('click', saveCloseRouterModel);
+$('saveSerperKey').addEventListener('click', saveSerperKey);
+
+function showTab(name){
+  var key = name || 'chat';
+  chatState.tab = key;
+  each(doc.querySelectorAll('.tab'), function(btn){
+    if(btn.getAttribute('data-pane') === key) btn.classList.add('on');
+    else btn.classList.remove('on');
+  });
+  each(doc.querySelectorAll('.pane'), function(pane){
+    if(pane.getAttribute('data-pane') === key) pane.classList.add('on');
+    else pane.classList.remove('on');
+  });
+  if(key === 'chat') refreshChat(false, false);
+  else if(key === 'memory') loadMemory();
+  else if(key === 'settings') refreshSettings();
+}
+
+/* The app calls refreshOnboarding on every resume; only this name was ever defined, so the
+   onboarding re-check silently did nothing. */
+window.refreshOnboarding = function(){ window.startOnboarding(); };
+
+window.startOnboarding = function(){
+  var overlay = $('onboarding');
+  if(!overlay) return;
+  var state = parseJson(readText('memory/L4_state.json'), {});
+  var done = !!(state && state.onboarding_done === true);
+  if(done){ setHidden(overlay, true); return; }
+  setHidden(overlay, false);
+};
+
+function finishOnboarding(){
+  var result = call('markOnboardingDone', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(result)){
+    setText($('onboardingNote'), 'Не удалось сохранить отметку: ' + errText(result));
+    return;
+  }
+  setHidden($('onboarding'), true);
+  refreshChat(true, true);
+}
+
+window.openMessageById = function(id){
+  var mid = String(id === null || id === undefined ? '' : id);
+  if(!mid) return;
+  if(chatState.tab !== 'chat') showTab('chat');
+  refreshChat(false, false);
+  var nodes = doc.querySelectorAll('.msg');
+  var target = null;
+  for(var i = 0; i < nodes.length; i++){
+    if(nodes[i].getAttribute('data-mid') === mid){ target = nodes[i]; break; }
+  }
+  if(!target) return;
+  target.classList.add('focus');
+  try{ target.scrollIntoView({ block: 'center' }); }
+  catch(e){ try{ target.scrollIntoView(); }catch(inner){} }
+  setTimeout(function(){ target.classList.remove('focus'); }, 2600);
+};
+
+function updateCountdowns(){
+  var nodes = doc.querySelectorAll('.countdown');
+  var now = Date.now();
+  var becameDue = false;
+  for(var i = 0; i < nodes.length; i++){
+    var until = Number(nodes[i].getAttribute('data-until') || 0);
+    if(!until) continue;
+    var left = until - now;
+    if(left > 0){
+      nodes[i].textContent = 'через ' + dur(left);
+    }else{
+      nodes[i].textContent = 'сейчас';
+      if(nodes[i].getAttribute('data-due') !== '1'){
+        nodes[i].setAttribute('data-due', '1');
+        becameDue = true;
+      }
+    }
+  }
+  if(becameDue && hasBridge()){
+    refreshStatus();
+    refreshQueue();
+  }
+}
+
+/* ---------- нажатия на сообщения ---------- */
+var pressTimer = null;
+var suppressTap = false;
+
+function cancelPress(){
+  if(pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+}
+
+function startPress(event){
+  var target = event.target;
+  if(target && target.getAttribute){
+    var action = target.getAttribute('data-action');
+    if(action === 'delete' || action === 'retry') return;
+  }
+  var node = msgNodeFrom(target);
+  if(!node) return;
+  cancelPress();
+  pressTimer = setTimeout(function(){
+    pressTimer = null;
+    suppressTap = true;
+    deleteMessage(node);
+    setTimeout(function(){ suppressTap = false; }, 420);
+  }, 600);
+}
+
+/* ---------- привязка событий ---------- */
+function bindEvents(){
+  each(doc.querySelectorAll('.tab'), function(btn){
+    btn.addEventListener('click', function(){ showTab(btn.getAttribute('data-pane')); });
+  });
+  each(doc.querySelectorAll('.chip'), function(btn){
+    btn.addEventListener('click', function(){ setChip(btn.getAttribute('data-chip')); });
+  });
+
+  var styleBtn = $('styleToggle');
+  if(styleBtn) styleBtn.addEventListener('click', toggleStyle);
+  refreshStyleToggle();
+
+  var sceneSave = $('saveSceneRules');
+  if(sceneSave) sceneSave.addEventListener('click', saveSceneRules);
+  var sceneReload = $('reloadSceneRules');
+  if(sceneReload) sceneReload.addEventListener('click', loadSceneRules);
+
+  var proposalsBox = $('appearanceProposals');
+  if(proposalsBox) proposalsBox.addEventListener('click', function(event){
+    var target = event.target;
+    if(!target || !target.getAttribute) return;
+    var action = target.getAttribute('data-look');
+    if(!action) return;
+    decideAppearance(action, target.getAttribute('data-id'));
+  });
+  var proposalsRefresh = $('appearanceProposalsRefresh');
+  if(proposalsRefresh) proposalsRefresh.addEventListener('click', loadAppearanceProposals);
+
+  var limitInput = $('tokenLimit');
+  if(limitInput){
+    limitInput.addEventListener('change', saveTokenLimit);
+    // Live label while dragging, saved only on release: one write per adjustment.
+    limitInput.addEventListener('input', function(){
+      var value = Number(limitInput.value) || 0;
+      setStatus('tokenLimitStatus',
+        value > 0 ? ('Предел ответа: ' + value + ' токенов.') : 'Автоматически — по режиму.',
+        value > 0 ? 'good' : '');
+    });
+  }
+  refreshTokenLimit();
+
+  var refresh = $('refreshChat');
+  if(refresh) refresh.addEventListener('click', function(){
+    refreshChat(false, true);
+    refreshQueue();
+  });
+
+  var send = $('send');
+  if(send) send.addEventListener('click', sendMessage);
+
+  var input = $('input');
+  if(input){
+    input.addEventListener('input', function(){
+      resizeInput();
+      updateSendState();
+    });
+    input.addEventListener('keydown', function(event){
+      if(event.key === 'Enter' && !event.shiftKey && !isTouchDevice()){
+        event.preventDefault();
+        sendMessage();
+      }
+    });
+  }
+
+  var memView = $('memoryView');
+  if(memView) memView.addEventListener('click', function(event){
+    var target = event.target;
+    if(!target || !target.getAttribute) return;
+    var kind = target.getAttribute('data-insight');
+    if(!kind) return;
+    if(kind === 'challenge'){ challengeInsight(target); return; }
+    if(kind === 'reject'){ rejectInsight(target); return; }
+    if(kind === 'sources'){ showInsightSources(target); return; }
+    if(kind === 'filter'){ INSIGHT_FILTER = target.getAttribute('data-key') || 'all'; loadMemory(); return; }
+  });
+
+  var messages = $('messages');
+  if(messages){
+    messages.addEventListener('click', function(event){
+      var target = event.target;
+      if(target && target.getAttribute){
+        var action = target.getAttribute('data-action');
+        if(action === 'delete'){
+          deleteMessage(msgNodeFrom(target));
+          return;
+        }
+        if(action === 'copy'){
+          copyMessage(target.getAttribute('data-index'));
+          return;
+        }
+        if(action === 'retry'){
+          retryPending();
+          return;
+        }
+      }
+      if(suppressTap) return;
+      var node = msgNodeFrom(target);
+      if(!node) return;
+      if(node.classList.contains('sel')) node.classList.remove('sel');
+      else selectMessage(node);
+    });
+    messages.addEventListener('touchstart', startPress, false);
+    messages.addEventListener('touchend', cancelPress, false);
+    messages.addEventListener('touchmove', cancelPress, false);
+    messages.addEventListener('touchcancel', cancelPress, false);
+    messages.addEventListener('mousedown', startPress, false);
+    messages.addEventListener('mouseup', cancelPress, false);
+    messages.addEventListener('mouseleave', cancelPress, false);
+    messages.addEventListener('contextmenu', function(event){
+      if(msgNodeFrom(event.target)) event.preventDefault();
+    }, false);
+  }
+
+  var feed = $('feed');
+  if(feed) feed.addEventListener('scroll', cancelPress, false);
+
+  var saveKeyBtn = $('saveKey');
+  if(saveKeyBtn) saveKeyBtn.addEventListener('click', saveKey);
+  var saveCharacterBtn = $('saveCharacter');
+  if(saveCharacterBtn) saveCharacterBtn.addEventListener('click', saveCharacter);
+
+  var backupRefresh = $('backupRefresh');
+  if(backupRefresh) backupRefresh.addEventListener('click', loadBackups);
+  var backupCreate = $('backupCreate');
+  if(backupCreate) backupCreate.addEventListener('click', createBackup);
+  var backupVerify = $('backupVerify');
+  if(backupVerify) backupVerify.addEventListener('click', verifyBackup);
+  var backupRestore = $('backupRestore');
+  if(backupRestore) backupRestore.addEventListener('click', restoreBackup);
+
+  var diagRun = $('diagRun');
+  if(diagRun) diagRun.addEventListener('click', runLiveDiagnostics);
+  var diagLog = $('diagLog');
+  if(diagLog) diagLog.addEventListener('click', toggleDiagLog);
+
+  var exportBtn = $('exportBtn');
+  if(exportBtn) exportBtn.addEventListener('click', exportData);
+  var importBtn = $('importBtn');
+  if(importBtn) importBtn.addEventListener('click', function(){
+    var file = $('importFile');
+    if(file) file.click();
+  });
+  var importFile = $('importFile');
+  if(importFile) importFile.addEventListener('change', function(){
+    var file = importFile.files && importFile.files[0];
+    if(file) importData(file);
+    importFile.value = '';
+  });
+
+  var onboardingStart = $('onboardingStart');
+  if(onboardingStart) onboardingStart.addEventListener('click', finishOnboarding);
+
+  if(doc.body) doc.body.addEventListener('touchmove', cancelPress, false);
+}
+
+function init(){
+  bindEvents();
+  resizeInput();
+  updateSendState();
+  refreshChat(true, true);
+  refreshQueue();
+  refreshSettings();
+  window.startOnboarding();
+  var ticks = 0;
+  setInterval(function(){
+    updateCountdowns();
+    ticks++;
+    if(ticks % 3 === 0 && (hasPending() || hasRetryableError())) refreshQueue();
+  }, 1000);
+}
+
+if(doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init);
+else init();
+</script>
+</body>
+</html>

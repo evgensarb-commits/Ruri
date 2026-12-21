@@ -346,4 +346,58 @@ class TaskToolsTest {
         val actions = objects.map { JSONObject(it).optString("action") }
         assertEquals(listOf("set_task", "complete_task", "set_goal", "complete_goal"), actions)
     }
+
+    @Test
+    fun parseActionAcceptsReadOwnCode() {
+        assertNotNull(
+            "a bare listing request is valid",
+            ChatEngine.parseAction("""{"action":"read_own_code"}""")
+        )
+        assertNotNull(
+            ChatEngine.parseAction("""{"action":"read_own_code","file":"ChatEngine.kt","page":0}""")
+        )
+        assertNull(
+            "a path separator must never reach the file system",
+            ChatEngine.parseAction("""{"action":"read_own_code","file":"a/b"}""")
+        )
+        assertNull(
+            "a parent reference must be refused",
+            ChatEngine.parseAction("""{"action":"read_own_code","file":"../x"}""")
+        )
+        assertNull(
+            "a negative page is refused",
+            ChatEngine.parseAction("""{"action":"read_own_code","page":-1}""")
+        )
+        assertNull(
+            "an unknown key is refused",
+            ChatEngine.parseAction("""{"action":"read_own_code","path":"ChatEngine.kt"}""")
+        )
+    }
+
+    @Test
+    fun ownCodeHintIsAlwaysPresent() {
+        val root = root("own-code-hint")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+
+            val system = systemPrompt(root)
+
+            assertTrue("her own code must be advertised without a keyword", system.contains("СВОЙ КОД"))
+            assertTrue("and the tool named", system.contains("read_own_code"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun thinkerPromptCarriesTheOwnCodeHint() {
+        val source = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("Thinker.kt must be readable", source.isNotBlank())
+
+        val prompt = source.substringAfter("private fun buildPrompt")
+            .substringBefore("\n    private fun requestModel")
+        assertTrue("the autonomous prompt must read her own code too",
+            prompt.contains("ownCodeHint"))
+    }
 }
