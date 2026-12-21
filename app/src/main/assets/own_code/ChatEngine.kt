@@ -19,13 +19,23 @@ object ChatEngine {
     private const val MAX_TOOL_HOPS = 8
 
     /**
-     * Tool output injected back into the context, in characters.
+     * Tool output injected back into the context, in characters, for every tool except
+     * `read_document` (which uses [DOCUMENT_RESULT_LIMIT]).
      *
      * Must stay above DocReader.PAGE_CHARS. It used to be 4000 against a 6000-character page, so
      * every document page was cut and its trailing "[ПРОДОЛЖЕНИЕ: page=N]" marker was cut with
      * it. She could not see that a next page existed, so she never asked for one.
      */
     private const val TOOL_RESULT_LIMIT = 9000
+
+    /**
+     * Tool output limit for `read_document`, in characters.
+     *
+     * A document page is 6000 characters, so the shared 9000-character limit delivered only
+     * about one and a half pages, and a long file reached her cut mid-text. Documents alone get
+     * this larger budget; the automatic whole-document read below is capped to fit inside it.
+     */
+    internal const val DOCUMENT_RESULT_LIMIT = 18_000
 
     /**
      * A long document is walked in one go, up to this many pages.
@@ -341,6 +351,9 @@ object ChatEngine {
      * Two things must survive any cut: the paging marker (`[ПРОДОЛЖЕНИЕ: ... page=N]`,
      * `[КОНЕЦ ДОКУМЕНТА]`, the raw-journal cursor) and an honest note that the middle was
      * dropped. Silently cutting text made her believe a partial page was the whole document.
+     *
+     * The default is the shared limit; callers pass [resultLimitFor] so a document result gets
+     * its larger budget and every other action keeps [TOOL_RESULT_LIMIT].
      */
     internal fun trimKeepingMarker(text: String, limit: Int = TOOL_RESULT_LIMIT): String {
         if (text.length <= limit) return text
@@ -366,6 +379,10 @@ object ChatEngine {
             "Это не весь ответ инструмента; если нужен остаток — запроси следующую страницу.]" +
             tail
     }
+
+    /** The delivery budget for one tool action: documents get more room than everything else. */
+    internal fun resultLimitFor(action: String): Int =
+        if (action == "read_document") DOCUMENT_RESULT_LIMIT else TOOL_RESULT_LIMIT
 
     private fun runToolRequests(
         root: File,
@@ -399,7 +416,9 @@ object ChatEngine {
                 JSONObject().put("type", "tool_call").put("action", name).put("params", params)
             ))
             val result = executeTool(root, name, params)
-            val safeText = trimKeepingMarker(SecretRedactor.redactText(result.second))
+            val safeText = trimKeepingMarker(
+                SecretRedactor.redactText(result.second), resultLimitFor(name)
+            )
             FileManager.appendEvent(root, SecretRedactor.redactEvent(
                 JSONObject().put("type", "tool_result").put("action", name)
                     .put("ok", result.first).put("text", safeText)
@@ -1200,11 +1219,12 @@ object ChatEngine {
                         ok to text
                     } else {
                         // Read no more than can actually be delivered: reading 120k and then
-                        // cutting to 9k produced a reply that said "read in full" about a
-                        // truncated body, and made the advertised page=N escape hatch unreachable.
+                        // cutting to the document limit produced a reply that said "read in
+                        // full" about a truncated body, and made the advertised page=N escape
+                        // hatch unreachable.
                         val (text, pages) = readWholeDocument(
                             root, params.optString("name"),
-                            maxChars = TOOL_RESULT_LIMIT - 800
+                            maxChars = DOCUMENT_RESULT_LIMIT - 800
                         )
                         (pages > 0) to text
                     }

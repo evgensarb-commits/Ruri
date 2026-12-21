@@ -3440,10 +3440,10 @@ class ReplyPathRepairTest {
     @Test fun theDocumentBudgetMatchesDelivery() {
         val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
         // Reading more than can be delivered produced "read in full" about a truncated body, and
-        // made the advertised page=N escape hatch unreachable. Anchored on the call itself,
-        // because `"read_document" -> {` also appears in the action validator.
-        assertTrue("must cap by the delivery limit",
-            engine.contains("maxChars = TOOL_RESULT_LIMIT - 800"))
+        // made the advertised page=N escape hatch unreachable. Documents now have their own,
+        // larger delivery budget, and the whole-document read is capped to fit inside it.
+        assertTrue("must cap by the document delivery limit",
+            engine.contains("maxChars = DOCUMENT_RESULT_LIMIT - 800"))
     }
 
     @Test fun theDiaryToolPathKeepsMarkersToo() {
