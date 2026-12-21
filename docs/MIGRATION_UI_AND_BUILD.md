@@ -1,6 +1,6 @@
 # Досье «Рури» (RU-R1): интерфейс, сборка, тесты
 
-Репозиторий: `C:\Users\user\Documents\deepseek-harness\default-workspace\Ruri`. Собрано с ревизии `13c3b1f` «Thirty messages of dialogue in both paths»; она влита в `main` как `9f704b6` (PR #98), расхождений по содержанию нет. Ничего в репозитории не изменялось.
+Репозиторий: `C:\Users\user\Documents\deepseek-harness\default-workspace\Ruri`. Собрано с ревизии `a36e988` (merge PR #104, 21 декабря 2026 года), ветка `main`, версия 1.6 / versionCode 7. Код при сборе досье не изменялся.
 
 ---
 
@@ -16,8 +16,8 @@
 | compileSdk | 35 | app/build.gradle |
 | minSdk | 26 | app/build.gradle |
 | targetSdk | 34 | app/build.gradle |
-| versionCode | 6 | app/build.gradle |
-| versionName | `1.5` | app/build.gradle |
+| versionCode | 7 | app/build.gradle |
+| versionName | `1.6` | app/build.gradle |
 | Java (source/target) | 17 (`VERSION_17`) | app/build.gradle |
 | Kotlin jvmTarget | `17` | app/build.gradle |
 | JDK в CI | Temurin 17 (`actions/setup-java@v4`) | build.yml |
@@ -63,7 +63,7 @@
 
 Файл keystore в репозитории не хранится. README и docs упоминают, что старая копия keystore осталась в публичной истории Git (задача очистки истории/перевода в private открыта).
 
-Данные подписи из README/docs (run №222 от 18.11.2026): APK 4 236 526 байт, SHA-256 APK `130756be07a3fd4e5f6c941545079336e88280fad37f7d8f1f8eeeb798d1a94d`, один RSA 2048-bit signer, APK Signature Scheme v2, SHA-256 сертификата `68ee119c6cfcd2ec4ca03c46d0018661a4f44850de218f7a30b045c6130dd536`.
+Данные последней сборки (GitHub Actions run `50707000274`, 21.12.2026, commit `a36e988`): artifact `ru-r1-apk` 4 604 118 байт, SHA-256 ZIP `20c8e372de153ea06d774a13074e1615de7a44051a7923b3cd63f821013c21d4`; внутри `app-debug.apk` 4 917 137 байт, SHA-256 `3368a4f29c5f2753fd4edf457396d0be8579feea0b642f4e6b40235a5aeeb199`. Обе суммы посчитаны по скачанному артефакту, а не взяты из прежней документации. Хеш сертификата подписи в этом запуске отдельно не сверялся; шаг «Verify APK signature» в workflow завершился успешно.
 
 ### 1.4 CI workflow `.github/workflows/build.yml`
 
@@ -161,7 +161,7 @@
 
 ## 3. ИНТЕРФЕЙС (`app/src/main/assets/index.html`)
 
-Один файл: 2627 строк, ~130 КБ, HTML + CSS + JS вместе. Загружается в `WebView` как `file:///android_asset/index.html`. `<html lang="ru">`, `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">`, `<meta name="color-scheme" content="dark">`, `<meta name="theme-color" content="#08090d">`, `<title>Рури</title>`.
+Один файл: 2662 строки, ~130 КБ, HTML + CSS + JS вместе. Загружается в `WebView` как `file:///android_asset/index.html`. `<html lang="ru">`, `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">`, `<meta name="color-scheme" content="dark">`, `<meta name="theme-color" content="#08090d">`, `<title>Рури</title>`.
 
 ### 3.1 Настройки WebView и моста (`MainActivity.kt`)
 
@@ -212,6 +212,7 @@
 |---|---|
 | Подключение | `#keyState`, `#keyInput` (password), `#saveKey`, `#keyStatus` |
 | МОДЕЛЬ | `#modelVariant` (select: `free`, `paid`, `routerai`, `closerouter`), `#modelStatus`, `#paidModelInput`, `#savePaidModel`; блок `#routeraiBlock` (`#routeraiKeyInput`, `#saveRouteraiKey`, `#routeraiKeyStatus`, `#routeraiModelInput`, `#saveRouteraiModel`); блок `#closerouterBlock` (`#closeRouterKeyInput`, `#saveCloseRouterKey`, `#closeRouterKeyStatus`, `#closeRouterModelInput`, `#saveCloseRouterModel`) |
+| ПОИСК | `#serperKeyInput` (password), `#saveSerperKey`, `#serperKeyStatus`; ключ Serper хранится в зашифрованном слоте, без ключа поиск выключен |
 | Личность | `#charName`, `#charStyle`, `#charAppearance`, `#saveCharacter`, `#characterStatus` |
 | Правила сцен (РП) | `#sceneRules` (textarea, JSON), `#saveSceneRules`, `#reloadSceneRules`, `#sceneRulesStatus` |
 | Внешность на одобрении | `#appearanceProposals`, `#appearanceProposalsRefresh`, `#appearanceProposalsStatus` |
@@ -238,7 +239,7 @@
 
 ### 3.3 Мост `window.Ruri`: все вызовы `call('имя', …)` из JS
 
-Обёртка: `call(name, args, fallback)` — вызывает `window.Ruri[name].apply(Ruri, args)`, при отсутствии моста/метода, исключении или `null` возвращает `fallback`. Признак ошибки — строка, начинающаяся с `ERROR:` (`isErr`). `hasBridge()` проверяет наличие `Ruri.read`. Всего 60 уникальных методов, 65 мест вызова.
+Обёртка: `call(name, args, fallback)` — вызывает `window.Ruri[name].apply(Ruri, args)`, при отсутствии моста/метода, исключении или `null` возвращает `fallback`. Признак ошибки — строка, начинающаяся с `ERROR:` (`isErr`). `hasBridge()` проверяет наличие `Ruri.read`. Всего 61 уникальный метод, 67 мест вызова.
 
 | Метод моста | Где вызывается (функция) | Зачем |
 |---|---|---|
@@ -279,6 +280,8 @@
 | `closeRouterKeyState()` | `loadCloseRouter` | то же для closerouter |
 | `setCloseRouterKey(key)` | `saveCloseRouterKey` | ключ closerouter |
 | `setCloseRouterModelId(id)` | `saveCloseRouterModel` | id модели closerouter |
+| `setSerperKey(key)` | `saveSerperKey` | ключ веб-поиска Serper в отдельный зашифрованный слот |
+| `serperKeyState()` | `loadSerper` | `{has_key}`: задан ли ключ поиска |
 | `write(path, content)` | `saveCharacter` (`core/character.json`, `core/appearance.json`), `saveSceneRules` (`core/scene_rules.json`) | запись identity-файлов; натив разрешает **только** эти три пути (`selfDescribingPaths`), делает snapshot и пишет событие `self_description_changed` |
 | `listAppearanceProposals()` | `loadAppearanceProposals` | ожидающие и решённые предложения об изменении внешности |
 | `approveAppearanceProposal(id)` | `decideAppearance` | одобрить |
@@ -451,7 +454,7 @@
 | Чтение исходников | `object RepoSources { fun text(relative: String): String }` — ищет файл по корням `""`, `"app/"`, `"../"`, `"../app/"`, читает как UTF-8; если файл не найден, возвращает `""`. Используется для утверждений о связке (`fun <метод>(` в `MainActivity.kt`, наличие `id="…"` в `index.html`, отсутствие удалённых файлов) |
 | Проверка моста | `UiBridgeContractTest.uiOnlyCallsBridgeMethodsThatExist` regex'ом собирает `call('имя'` и `Ruri.имя` из `index.html` и требует, чтобы в `MainActivity.kt` было `fun <имя>(` |
 
-### 5.2 Все тестовые файлы (`app/src/test/java/com/ruri/`, 25 файлов)
+### 5.2 Все тестовые файлы (`app/src/test/java/com/ruri/`, 33 файла, 10 098 строк)
 
 | Файл | Классы | Назначение |
 |---|---|---|
@@ -462,6 +465,8 @@
 | `CommanderReplyQueueTest.kt` | `CommanderReplyQueueTest` | очередь ответов Командиру |
 | `DiaryCadenceTest.kt` | `DiaryCadenceTest` | каденция записей дневника |
 | `DiaryThoughtOnlyTest.kt` | `DiaryThoughtOnlyTest` | в дневник попадают только мысли |
+| `DocumentResultLimitTest.kt` | `DocumentResultLimitTest` | документ получает лимит 18 000 символов, а не общий 9 000; длинная страница не режется; автоматическое чтение целиком укладывается в бюджет документа |
+| `GoalsTest.kt` | `GoalsTest` | хранилище целей: добавление и журналирование, предел 20 и дедупликация, закрытие в `completed`, неоднозначный текст, цели и задачи не смешиваются |
 | `EmotionEngineTest.kt` | `EmotionClampTest`, `SignedDeltaTest`, `DecayTest`, `AutonomousDriftTest`, `EmotionLineStripTest`, `MoodLabelTest`, `EmotionEpisodeTagsTest`, `InitiativeGateEmotionTest`, `LegacyEmotionMigrationTest`, `EmotionOncePerMessageTest`, `ReplyReliefOnceTest`, `FatigueResetV1Test` (все наследуют `EmotionEngineTestBase`) | движок эмоций: клэмп 0–100, знаковые дельты, затухание, дрейф, вырезание строки эмоции, метка настроения, теги эпизодов, гейт инициативы, миграция старого конфига, однократность на сообщение, снятие напряжения ответом, сброс усталости |
 | `EmotionNeedsInitiativeTest.kt` | `FatigueRecovery7hTest`, `SilenceGrowth9hTest`, `SatisfyBy8MessagesTest`, `PressureThresholdTest`, `RecentConversationStopsSilenceGrowthTest`, `RecentConversationBlocksInitiativeTest`, `GuaranteeAt100Test`, `VetoAutonomyTest`, `PureAutonomyDecidesTest`, `NoReflectionTimerTest`, `DriveCheckIntervalTest`, `ScaleAnchorsInPromptTest`, `ThinkingNotFatiguingTest`, `ActiveTaskFatiguesTest`, `AuditableInitiativeRollTest`, `EmotionDeltaCrashSafetyTest` | эмоциональные потребности и инициатива: восстановление усталости за 7 ч, рост тишины, насыщение сообщениями, пороги давления, блокировка при недавнем разговоре, гарантия при 100, вето, интервалы, шкала в промпте, аудируемость броска, устойчивость к сбою дельты |
 | `EventQueueTest.kt` | `EventQueueTest` | очередь событий (revision, дедупликация) |
@@ -473,12 +478,18 @@
 | `NotificationDeduperTest.kt` | `NotificationDeduperTest` | дедупликация уведомлений |
 | `NotificationTextExtractorTest.kt` | `NotificationTextExtractorTest` | извлечение текста уведомлений |
 | `OfflineQueueTest.kt` | `OfflineQueueTest` | офлайн-очередь |
+| `OutcomeDigestClaimsTest.kt` | `OutcomeDigestClaimsTest` | проверка утверждений сверяется с успешными `tool_result` текущего хода: честные чтение, просмотр и поиск не считаются выдумкой, провалившийся или отсутствующий инструмент — считается; `wake` открывает автономный ход; `build` считает инструменты предыдущего хода |
+| `OwnCodeTest.kt` | `OwnCodeTest` | список и пагинация снимка исходников, отказ от path traversal и страницы за концом, честное «снимка нет», `executeTool` для списка и страницы |
+| `OwnCodeAssetsTest.kt` | `OwnCodeAssetsTest` | побайтовое совпадение `assets/own_code` с 65 `.kt`, `index.html`, манифестом и тремя XML; отсутствие лишних файлов в снимке |
 | `RouteMetaTest.kt` | `RouteMetaTest` | метаданные маршрута (бюджет автономии) |
-| `RuriDownGradeTest.kt` | 77 классов + `object RepoSources` (см. 5.3), 5617 строк | регрессии после «даунгрейда» и все последующие fix'ы |
+| `RuriDownGradeTest.kt` | 77 классов + `object RepoSources` (см. 5.3), 5619 строк | регрессии после «даунгрейда» и все последующие fix'ы |
 | `SecretRedactorTest.kt` | `SecretRedactorTest` | маскирование секретов |
 | `SecretStorePublicConfigTest.kt` | `SecretStorePublicConfigTest` | публичная часть конфига без ключей |
 | `StrictRefusalRegexTest.kt` | `StrictRefusalRegexTest` | регулярка отказа |
+| `TasksTest.kt` | `TasksTest` | хранилище задач: добавление и журналирование, дубль, предел 20, секрет, короткий текст, повреждённый файл сохраняется, прочие ключи файла не теряются, закрытие в `completed`, порядок, поиск по тексту и неоднозначность, драйв `completion`, в восстановленном L4 нет копии задач |
+| `TaskToolsTest.kt` | `TaskToolsTest` | инструменты задач и целей в `parseAction` и `ToolLoop`, исполнение `executeTool`, `origin` автономного пути, строки задач и целей в промптах чата и Thinker, отсутствие задач из L4, отвергнутые факты не попадают в промпт мысли, `taskHint` — валидный JSON с четырьмя примерами, `read_own_code` и `ownCodeHint` в обоих промптах |
 | `ThinkerTest.kt` | `ThinkerTest` | автономное мышление |
+| `WebSearchTest.kt` | `WebSearchTest` | `web_search` принимается парсером и проходит через `ToolLoop`; без ключа — честный отказ; ключ поиска не утекает в конфиг и открытые файлы; подсказка о поиске появляется по просьбе или при заданном ключе |
 | `WriteDiaryNeverLostTest.kt` | `WriteDiaryNeverLostTest`, `ThoughtProseSurvivesTest`, `InitiativeNotLostTest`, `ChatWriteDiaryRoutedTest`, `NoThrowOnJsonOnlyTest` | запись дневника не теряется |
 
 Инструментальных тестов (`androidTest`) нет.
@@ -497,7 +508,7 @@
 | 7 | `QueueRetryCadenceTest` | очередь: временный сбой → повтор через 10 с, терминальный ждёт кнопку, ручной повтор делает голову очереди готовой немедленно |
 | 8 | `DiagnosticsVerdictTest` | вердикты диагностики называют VPN, ключ, отсутствие интернета, успех; снимок несёт один маршрут, `queue`, `log_tail`, `memory` и никогда `api_key` |
 | 9 | `UiBridgeContractTest` | контракт UI↔мост: три вкладки, нет удалённых функций, все колбэки определены, каждый `call(...)` существует в `MainActivity`, через generic write доступны только identity-файлы, экран не останавливает работу |
-| 10 | `RemovedModulesGoneTest` | файлов `ShelfWatcher`, `WebSearch`, `SearchRouter`, `FreeModelRouter`, `Probe`, `RouterAPIMigration` нет; `UrlReader` — не поисковик; автономность (`initiativeGate`, `publishesToChat`, `pressure`) сохранена |
+| 10 | `RemovedModulesGoneTest` | файлов `ShelfWatcher`, `SearchRouter`, `FreeModelRouter`, `Probe`, `RouterAPIMigration` нет; `UrlReader` — не поисковик; автономность (`initiativeGate`, `publishesToChat`, `pressure`) сохранена. `WebSearch.kt` снова существует как живой инструмент `web_search` (PR #101) |
 | 11 | `AutonomyCadenceTest` | «Autonomy cadence: opportunities come from every wake, decisions come from emotions, and a locked screen must never stop her.» |
 | 12 | `BackgroundLifetimeTest` | повторы через WorkManager (`PeriodicWorkRequestBuilder`), кнопка исключения из батареи, foreground-служба (`startForeground`, `START_STICKY`, `stopWithTask="false"`) |
 | 13 | `ChatRecallAndQuotaTest` | промпт чата несёт ассоциативный recall; бюджет автономии не расходуется перепиской и не гейтит чат; диагностика работает без `/models`; self_model чистится от удалённых органов |
@@ -577,7 +588,7 @@
 | Длина ответа | потолок (`ChatStyle.replyBudget`), а не приказ; слайдер Командира главнее режима; запрос и промпт используют одно число |
 | Повторы | временные сбои → 10 с (после 30 попыток 60 с, до `MAX_AUTO_ATTEMPTS` ≥ 500); терминальные ждут кнопку; повторы идут через WorkManager; экран не гейтит (`if (!activityResumed) return` отсутствует) |
 | Инструменты | цикл ограничен `MAX_TOOL_HOPS` (1..32); результат инструмента возвращается модели; лимит не выбрасывает собранный ответ; `read_url` — только публичные http(s) |
-| Документы | постранично (`PAGE_CHARS`), маркеры продолжения переживают обрезку (`TOOL_RESULT_LIMIT` > страницы), лимит 12 МБ, защита от path traversal и zip-бомб |
+| Документы | без `page` читаются целиком в бюджете 17 200 символов (до 25 страниц), с `page` — одна страница (`PAGE_CHARS`); маркеры продолжения переживают обрезку, лимит 12 МБ, защита от path traversal и zip-бомб |
 | UI | три вкладки; каждый вызов `call('…')` имеет `fun …(` в `MainActivity`; колбэки `onNativeChatResult`, `onNativeChatError`, `onNativeQueueState`, `startOnboarding`, `openMessageById`, `refreshOnboarding` определены; блоки провайдеров скрываются атрибутом `hidden`; кнопка копирования берёт текст из состояния |
 | Безопасность | `usesCleartextTraffic` не `true`; экспорт пишется в `files/backup/exports/`; импорт без L0 отклоняется; диагностика не содержит `api_key` |
 | Будильники | `<queries>` с `SET_ALARM` и пакетами часов; запрос из фона откладывается в `memory/clock_pending.json`; внутренний будильник срабатывает в любом случае |
@@ -590,9 +601,10 @@
 
 | Файл | Объём | О чём |
 |---|---|---|
-| `docs/RU-R1_ARCHITECTURE_AND_ROADMAP.md` | 655 строк | Единственный документ в `docs/`. Целевая архитектура RU-R1: статус CI (run №222, 18.11.2026, SHA-256 APK и сертификата), журнал реализации этапов 0–1, две главные потребности («ЖИТЬ», «ЛЮБИТЬ КОМАНДИРА»), принципы, модель драйвов, сенсоры Android (уведомления, Usage Access, Accessibility, MediaProjection, камера, голос), когнитивный цикл и Event Bus, память L0–L4 и формат факта, самообучение, интернет-исследование, самоулучшение (уровни A/B/C), инструменты, карта модулей, исследовательский трек сознания, ограничения Android/MIUI, дорожная карта этапов 0–9, критерии качества, определение готовности. Указано, что device validation не выполнена |
-| `README.md` | 145 строк | Статус сборки v1.5/versionCode 6 (APK 4 236 526 байт, SHA-256, сертификат), содержание этапов 0–2, границы приватности (`SecretRedactor`, `[REDACTED_SECRET]`), список Secrets подписи, предупреждение о старом keystore в истории Git, ссылка на архитектуру, требование сохранять applicationId и ключ подписи |
-| `CHANGELOG.md` | 245 строк | Изменения после PR #50 (обновление от 27.11.2026, последний артефакт run `45918575054`, PR #68) |
+| `docs/RU-R1_ARCHITECTURE_AND_ROADMAP.md` | 657 строк | Замысел и дорожная карта RU-R1: исторический статус CI, журнал реализации этапов 0–1, две главные потребности («ЖИТЬ», «ЛЮБИТЬ КОМАНДИРА»), принципы, модель драйвов, сенсоры Android (уведомления, Usage Access, Accessibility, MediaProjection, камера, голос), когнитивный цикл и Event Bus, память L0–L4 и формат факта, самообучение, интернет-исследование, самоулучшение (уровни A/B/C), инструменты, карта модулей, исследовательский трек сознания, ограничения Android/MIUI, дорожная карта этапов 0–9, критерии качества, определение готовности. Исторический документ: при расхождении верен код |
+| `README.md` | 105 строк | Состояние на 21.12.2026, ревизия `a36e988`, v1.6 / versionCode 7 (artifact 4 604 118 байт, APK 4 917 137 байт, обе SHA-256), что реализовано (поиск, задачи и цели, свой код, лимиты документов), границы приватности, список Secrets подписи, предупреждение о старом keystore в истории Git, что не проверено на устройстве, ссылки на досье |
+| `CHANGELOG.md` | 328 строк | Раздел 1.6 от 21.12.2026 (PR #100–#104: поиск Serper, задачи и цели, чтение своего кода, лимит документов, честность и отвергнутые факты), затем история PR #50–#68 |
+| `docs/MIGRATION.md`, `docs/MIGRATION_CORE.md`, `docs/MIGRATION_UI_AND_BUILD.md` | 70 / 706 / 690 строк | Досье для переноса на другую платформу, сверенные с `a36e988` |
 
 Других README, LICENSE, CONTRIBUTING нет.
 
@@ -600,18 +612,19 @@
 
 | Раздел | Содержание |
 |---|---|
+| 1.6 — 21.12.2026 (PR #100–#104) | поиск Serper (`web_search`, слот ключа, карточка «ПОИСК»); задачи и цели в `memory/goals.json`, инструменты `set_task`/`complete_task`/`set_goal`/`complete_goal`; чтение собственного кода (`read_own_code`, снимок 70 файлов в APK); лимит результата документа 18 000 символов и автоматическое чтение целиком; проверка утверждений по текущему ходу; отвергнутые факты не попадают в оба промпта |
 | Как обновить | скачать `ru-r1-apk` из последнего зелёного запуска Actions, установить поверх |
 | 0. Самообслуживание памяти (PR #68) | собственный проход осмысления раз в ~6 ч (60 событий на чтение, 8 записей за проход); утверждение без оснований → «ПРЕДПОЛОЖЕНИЕ»; вкладка «Память → МОИ ВЫВОДЫ» со статусами ФАКТ/ПРЕДПОЛОЖЕНИЕ/ОСПОРЕНО/ОТВЕРГНУТО, кнопками «Это не так» и «Источники»; отвергнутое не удаляется; вытеснение по весу (свежесть × подтверждения × коэффициент источника, период 45 дней, событие `eviction_evt`, новое не выбрасывается); дневник пишется в обеих ветках (чат и мысль), каждая запись с основаниями; `read_raw` — постранично по курсору, только чтение |
 | 0.1. Исправления (PR #63–#67) | `EMOTION_DELTA` не работал из-за запрета JSON; инструменты в чате не исполнялись («не смогла сформулировать ответ»); DOCX «0 страниц»; `.md` нельзя было выбрать; время в промпте; кнопка копирования «⧉» |
 | 0.2. Ещё из этой волны (PR #56–#62) | четвёртый провайдер closerouter.dev; routerai и closerouter без предзаполненных id; ползунок длины ответа 0…8192; РП требует действий; окно истории чата 500 → 4000 строк; объяснение архитектуры; скрепка вместо «КАРТ» |
 | 0. Новое 27.11: провайдеры (PR #57, #58, #59) | четыре варианта модели (таблица: два Routeway с VPN, routerai и closerouter без VPN); ключи в раздельных слотах; id модели для агрегаторов вводится вручную; рекомендация `z-ai/glm-5.3-flash`; фиксы UI routerai (inline-стиль скрывал блок навсегда, выбор схлопывался в «бесплатно»), покрыты регрессионными тестами |
 | 1. Чтение страниц по ссылке (PR #52) | `read_url` по явной просьбе или ссылке; только http/https и публичные адреса (отклоняются localhost, 127.0.0.1, 192.168.x.x, 10.x.x.x, 172.16–31.x.x, 169.254.169.254, [::1], .local, .internal); SPA и бот-блоки не читаются |
-| 2. Документы (PR #53) | Настройки → Документы; `.pdf`, `.docx`, `.odt`, `.txt`, `.md`; страницы ~6000 символов с маркерами «[ПРОДОЛЖЕНИЕ: page=N]» и «[КОНЕЦ ДОКУМЕНТА]»; без PDFBox/POI; защита от zip-бомб, лимит 12 МБ; сканы без OCR не читаются |
+| 2. Документы (PR #53) | Настройки → Документы; `.pdf`, `.docx`, `.odt`, `.txt`, `.md`; страницы ~6000 символов с маркерами «[ПРОДОЛЖЕНИЕ: page=N]» и «[КОНЕЦ ДОКУМЕНТА]»; с 1.6 без `page` документ читается автоматически целиком; без PDFBox/POI; защита от zip-бомб, лимит 12 МБ; сканы без OCR не читаются |
 | 3. Изображения (PR #54) | причина старой неработоспособности — флаг `vision: true` в конфиге; теперь проба картинкой 1×1, вердикт в `memory/vision_state.json` и L0 (`vision_probe_result`); три способа дать картинку (кнопка в шапке, внутри DOCX/ODT, отдельным файлом); кнопка «ПРОВЕРИТЬ КАРТИНКИ»; модели MeroMero/SDFT Heretic RP — текстовые |
 | 4. Длина ответов (PR #51) | жёсткие капы: обычный вопрос 200 токенов, «подробно» 900, РП 900, инициатива 400; список слов-триггеров (позже заменено ползунком и потолком — см. раздел 0.2 и тесты `SelfChosenLengthTest`) |
 | 5. PR #50 (баги с устройства) | «Эмоции» падали (`moodFrom is not defined`); заряд батареи не передавался в промпт; тап по событию L0 раскрывает JSON; РП-переключатель не работал из-за `length_policy` |
-| Что проверить на устройстве | заряд, картинки, документ, ссылка, длина ответа |
-| Известные ограничения | нет поиска в интернете (нужен провайдер Serper/Tavily/SearXNG); нет OCR; картинки требуют мультимодальную модель; дообучение весов невозможно; полного доступа к файлам нет (можно добавить через SAF) |
+| Что проверить на устройстве | заряд, картинки, документ, ссылка, длина ответа, ключ Serper и настоящий поиск, чтение своего кода, задачи и цели через несколько разговоров |
+| Известные ограничения | поиск в интернете **реализован** в 1.6 (Serper, ключ в Настройках); нет OCR; картинки требуют мультимодальную модель; дообучение весов невозможно; полного доступа к файлам нет (можно добавить через SAF) |
 
 ---
 
@@ -621,7 +634,7 @@
 
 ```
 Ruri/
-├── .git/                              (ветка fix/window-30, HEAD 13c3b1f)
+├── .git/                              (ветка main, HEAD a36e988)
 ├── .github/workflows/build.yml         единственный workflow
 ├── app/
 │   ├── build.gradle                    модуль app
@@ -629,10 +642,11 @@ Ruri/
 │       ├── main/
 │       │   ├── AndroidManifest.xml
 │       │   ├── assets/index.html       весь UI (HTML+CSS+JS)
-│       │   ├── java/com/ruri/*.kt      62 файла исходников
+│       │   ├── assets/own_code/        снимок своих исходников (70 файлов)
+│       │   ├── java/com/ruri/*.kt      65 файлов исходников
 │       │   └── res/xml/                backup_rules.xml, data_extraction_rules.xml, filepaths.xml
-│       └── test/java/com/ruri/*.kt     25 файлов unit-тестов
-├── docs/RU-R1_ARCHITECTURE_AND_ROADMAP.md
+│       └── test/java/com/ruri/*.kt     33 файла unit-тестов
+├── docs/                               архитектура и три досье миграции
 ├── build.gradle                        версии плагинов (AGP 8.6.1, Kotlin 2.1.0)
 ├── settings.gradle                     RU-R1, include ':app'
 ├── gradle.properties
@@ -652,7 +666,8 @@ Ruri/
 | Мышление | `ChatEngine.kt`, `Thinker.kt`, `ToolLoop.kt`, `ChatStyle.kt`, `Capabilities.kt`, `SceneRules.kt`, `StyleGuard.kt`, `EmotionEngine.kt`, `Diary.kt`, `DiaryCadence.kt`, `NightAudit.kt`, `OutcomeDigest.kt`, `CommanderReplyQueue.kt` |
 | Память | `FileManager.kt`, `RawLog.kt`, `LifeStateEngine.kt`, `EventQueue.kt`, `FactExtractor.kt`, `MemoryPolicy.kt`, `MemoryRetriever.kt`, `MemoryRoute.kt`, `MemoryWeight.kt`, `MemoryConsolidator.kt`, `Provenance.kt`, `ReflectionPass.kt`, `ReflectionRunner.kt`, `Receipts.kt`, `Tombstone.kt` |
 | Личность и внешность | `AppearanceSeed.kt`, `AppearanceChange.kt` |
-| Инструменты | `DocReader.kt`, `UrlReader.kt`, `Vision.kt`, `SystemClock.kt`, `Alarms.kt`, `Diagnostics.kt` |
+| Задачи и цели | `Tasks.kt` (единственное хранилище `memory/goals.json`) |
+| Инструменты | `DocReader.kt`, `UrlReader.kt`, `WebSearch.kt`, `OwnCode.kt`, `Vision.kt`, `SystemClock.kt`, `Alarms.kt`, `Diagnostics.kt` |
 | Резервные копии | `BackupPolicy.kt`, `LocalBackupManager.kt` |
 
 ---
@@ -661,16 +676,15 @@ Ruri/
 
 Полностью:
 
-- `app/src/main/assets/index.html` (2627 строк)
-- `app/src/main/AndroidManifest.xml`
-- `app/src/main/java/com/ruri/MainActivity.kt` (1084 строк)
+- `app/src/main/assets/index.html` (2662 строки)
+- `app/src/main/java/com/ruri/MainActivity.kt` (1102 строки)
 - `app/build.gradle`, `build.gradle`, `settings.gradle`, `gradle.properties`
 - `.github/workflows/build.yml`
 - `app/src/main/res/xml/backup_rules.xml`, `data_extraction_rules.xml`, `filepaths.xml`
-- `app/src/test/java/com/ruri/RuriDownGradeTest.kt` (5617 строк)
+- `app/src/test/java/com/ruri/RuriDownGradeTest.kt` (5619 строк)
 - `CHANGELOG.md`, `README.md`
 - `docs/RU-R1_ARCHITECTURE_AND_ROADMAP.md`
 
-По структуре (список классов и док-комментариев, без чтения тел тестов): остальные 24 файла `app/src/test/java/com/ruri/*.kt`.
+По структуре (список классов и док-комментариев, без чтения тел тестов): остальные 32 файла `app/src/test/java/com/ruri/*.kt`.
 
 Справочно: список всех файлов репозитория с размерами, `git log --oneline -15`, `git status`, текущая ветка.
