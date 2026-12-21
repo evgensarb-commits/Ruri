@@ -9,7 +9,7 @@ object ToolLoop {
     private val allowed = setOf(
         "recall", "remember_fact", "self_check", "read_url", "web_search", "read_document",
         "look_at_image", "read_raw", "challenge_claim", "propose_appearance", "set_alarm",
-        "cancel_alarm", "set_task", "complete_task"
+        "cancel_alarm", "set_task", "complete_task", "set_goal", "complete_goal"
     )
 
     private fun extractJsonObjects(text: String): List<String> {
@@ -64,7 +64,8 @@ object ToolLoop {
                 "write_diary", "diary" -> action.optString("text").trim().takeIf { it.isNotBlank() }?.let(diary::add)
                 "recall", "remember_fact", "self_check", "read_url", "web_search", "read_document",
                 "look_at_image", "read_raw", "challenge_claim", "propose_appearance",
-                "set_alarm", "cancel_alarm", "set_task", "complete_task" -> tools.add(action)
+                "set_alarm", "cancel_alarm", "set_task", "complete_task",
+                "set_goal", "complete_goal" -> tools.add(action)
                 else -> Unit
             }
         }
