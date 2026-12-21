@@ -100,8 +100,11 @@ object ToolLoop {
             val result = performTool?.invoke(name, params) ?: executeTool(root, name, params, toolOrigin)
             // Was a bare 4000-char cut with no marker preservation, and a document page is 6000 —
             // so the diary and initiative paths got silent mid-text truncation of a memory she
-            // then reasoned from. Same treatment as the chat path.
-            val safeText = ChatEngine.trimKeepingMarker(SecretRedactor.redactText(result.second))
+            // then reasoned from. Same treatment as the chat path, including the larger
+            // document budget for read_document.
+            val safeText = ChatEngine.trimKeepingMarker(
+                SecretRedactor.redactText(result.second), ChatEngine.resultLimitFor(name)
+            )
             FileManager.appendEvent(root, SecretRedactor.redactEvent(
                 JSONObject().put("type", "tool_result").put("action", name)
                     .put("ok", result.first).put("text", safeText)
