@@ -272,8 +272,9 @@ object LifeStateEngine {
             val updated = when (drive.optString("id")) {
                 "curiosity" -> if (newEventCount > 0) current + min(0.15, newEventCount * 0.025) else current - 0.01
                 "development" -> if (newEventCount > 0) current + 0.01 else current - 0.003
-                // The completion drive counts open tasks from the single task store, memory/goals.json.
-                "completion" -> (0.25 + Tasks.active(root).size * 0.12).coerceAtMost(0.95)
+                // The completion drive counts open tasks and goals from the single store,
+                // memory/goals.json.
+                "completion" -> (0.25 + (Tasks.active(root).size + Tasks.activeGoals(root).size) * 0.12).coerceAtMost(0.95)
                 else -> current
             }.coerceIn(0.0, 1.0)
             drive.put("level", updated)

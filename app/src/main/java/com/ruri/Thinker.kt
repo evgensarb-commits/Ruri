@@ -389,7 +389,6 @@ object Thinker {
         val constitution = readJson(root, "core/constitution.json")
         val drives = readJson(root, "core/drives.json")
         val selfModel = readJson(root, "memory/self_model.json")
-        val goals = readJson(root, "memory/goals.json")
         val facts = readJson(root, "memory/L1_facts.json").optJSONArray("facts")
         val factText = StringBuilder()
         val factWindow = if (initiative) 12 else 6
@@ -472,7 +471,7 @@ object Thinker {
             "Учитывай эти реплики прежде, чем писать о тоске или одиночестве. Если Командир недавно отвечал и вы общались, не описывай его как отсутствующего и не делай вывод «скучаю, потому что мы не общаемся». Тоска может относиться к желанию близости или встрече, но не должна подменять факт текущего общения.\n" +
             "Состояние: " + state.optString("mood", "собранная") + ", энергия " + state.optInt("energy", 5) + ", привязанность " + state.optDouble("bond", 0.5) + ".\n" +
             "Драйвы: " + (drives.optJSONArray("drives")?.toString() ?: "[]") + ". Текущий фокус: " + state.optString("current_focus", selfModel.optString("current_focus")) + ".\n" +
-            "Активные цели: " + (goals.optJSONArray("active")?.toString() ?: "[]") + ".\n" +
+            "Активные цели:\n" + (Tasks.goalLines(root).ifBlank { "- нет\n" }) +
             "Незавершённые задачи, которые нужно продолжить:\n" + (Tasks.promptLines(root).ifBlank { "- нет\n" }) + "\n" +
             ChatEngine.taskHint() +
             "Воспоминания, найденные по ассоциациям: " + (if (recalledMemories.isBlank()) "подходящих записей не найдено" else "\n" + recalledMemories) + "\n" +

@@ -247,8 +247,10 @@ class TasksTest {
 
         assertTrue("LifeStateEngine.kt must be readable", source.isNotBlank())
         assertTrue(
-            "the completion drive counts the task store",
-            source.contains("\"completion\" -> (0.25 + Tasks.active(root).size * 0.12).coerceAtMost(0.95)")
+            "the completion drive counts tasks and goals from the store",
+            source.contains(
+                "\"completion\" -> (0.25 + (Tasks.active(root).size + Tasks.activeGoals(root).size) * 0.12).coerceAtMost(0.95)"
+            )
         )
         assertFalse("the old goals array is not the completion source", source.contains("goals.length()"))
         assertFalse("the recovered goal state no longer feeds drives", source.contains("goalState"))

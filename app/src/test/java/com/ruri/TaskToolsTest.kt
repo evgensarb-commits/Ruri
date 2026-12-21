@@ -34,6 +34,42 @@ class TaskToolsTest {
     private fun systemPrompt(root: File): String =
         ChatEngine.buildMessages(root, null, 80).getJSONObject(0).optString("content")
 
+    /**
+     * Simple brace scanner, the same shape as ToolLoop.extractJsonObjects: returns every `{...}`
+     * object in the text so each advertised example can be checked as real JSON.
+     */
+    private fun jsonObjectsIn(text: String): List<String> {
+        val objects = ArrayList<String>()
+        var i = 0
+        while (i < text.length) {
+            if (text[i] != '{') { i++; continue }
+            var depth = 0
+            var j = i
+            var inString = false
+            var escaped = false
+            while (j < text.length) {
+                val c = text[j]
+                if (inString) {
+                    if (escaped) escaped = false
+                    else if (c == '\\') escaped = true
+                    else if (c == '"') inString = false
+                } else when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) break
+                    }
+                }
+                j++
+            }
+            assertTrue("the hint has an unclosed JSON example", j < text.length)
+            objects.add(text.substring(i, j + 1))
+            i = j + 1
+        }
+        return objects
+    }
+
     @Test
     fun parseActionAcceptsTheTaskTools() {
         assertNotNull(
@@ -63,6 +99,38 @@ class TaskToolsTest {
         )
         assertTrue(
             ToolLoop.stripActions("""{"action":"complete_task","id":"task-1"}""").third.isNotEmpty()
+        )
+    }
+
+    @Test
+    fun parseActionAcceptsGoalTools() {
+        assertNotNull(
+            ChatEngine.parseAction("""{"action":"set_goal","text":"Понять, как устроена моя память"}""")
+        )
+        assertNull(
+            "a two-character goal is refused like the store refuses it",
+            ChatEngine.parseAction("""{"action":"set_goal","text":"ab"}""")
+        )
+        assertNull(
+            "an unknown key is refused",
+            ChatEngine.parseAction("""{"action":"set_goal","text":"Понять, как устроена моя память","priority":1}""")
+        )
+        assertNotNull(
+            ChatEngine.parseAction("""{"action":"complete_goal","id":"goal-1"}""")
+        )
+        assertNull(
+            "closing a goal needs its id",
+            ChatEngine.parseAction("""{"action":"complete_goal"}""")
+        )
+    }
+
+    @Test
+    fun toolLoopPassesGoalToolsThrough() {
+        assertTrue(
+            ToolLoop.stripActions("""{"action":"set_goal","text":"Понять, как устроена моя память"}""").third.isNotEmpty()
+        )
+        assertTrue(
+            ToolLoop.stripActions("""{"action":"complete_goal","id":"goal-1"}""").third.isNotEmpty()
         )
     }
 
@@ -105,6 +173,67 @@ class TaskToolsTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun autonomousGoalRecordsItsOrigin() {
+        val root = root("goal-origin")
+        try {
+            FileManager.init(root)
+
+            val added = ChatEngine.executeTool(
+                root, "set_goal", JSONObject().put("text", "Понять, как устроена моя память"), origin = "thinker"
+            )
+
+            assertTrue(added.second, added.first)
+            val goal = Tasks.activeGoals(root).single()
+            assertEquals("Понять, как устроена моя память", goal.text)
+            assertEquals("thinker", goal.origin)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun chatPromptShowsGoalsFromTheStore() {
+        val root = root("goal-prompt")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+            assertTrue(Tasks.addGoal(root, "Научиться понимать свой код", "chat").ok)
+
+            val system = systemPrompt(root)
+
+            assertTrue(system, system.contains("Научиться понимать свой код"))
+            assertTrue("the task and goal tools must be advertised", system.contains("ТВОИ ЗАДАЧИ И ЦЕЛИ"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun chatPromptSaysNoGoalsWhenStoreIsEmpty() {
+        val root = root("goal-empty")
+        try {
+            FileManager.init(root)
+            commanderMessage(root)
+
+            val system = systemPrompt(root)
+
+            assertTrue(system, system.contains("Активные цели:\n- нет"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun thinkerPromptShowsGoalsFromTheStore() {
+        val source = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
+        assertTrue("Thinker.kt must be readable", source.isNotBlank())
+
+        val prompt = source.substringAfter("private fun buildPrompt")
+            .substringBefore("\n    private fun requestModel")
+        assertTrue("the autonomous prompt must read the goal store", prompt.contains("Tasks.goalLines"))
     }
 
     @Test
@@ -197,39 +326,24 @@ class TaskToolsTest {
     fun taskHintIsValidJsonInside() {
         val hint = ChatEngine.taskHint()
 
-        // Simple brace scanner, the same shape as ToolLoop.extractJsonObjects: every advertised
-        // example must be a real JSON object, otherwise the model cannot copy it.
-        val objects = ArrayList<String>()
-        var i = 0
-        while (i < hint.length) {
-            if (hint[i] != '{') { i++; continue }
-            var depth = 0
-            var j = i
-            var inString = false
-            var escaped = false
-            while (j < hint.length) {
-                val c = hint[j]
-                if (inString) {
-                    if (escaped) escaped = false
-                    else if (c == '\\') escaped = true
-                    else if (c == '"') inString = false
-                } else when (c) {
-                    '"' -> inString = true
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) break
-                    }
-                }
-                j++
-            }
-            assertTrue("the hint has an unclosed JSON example", j < hint.length)
-            objects.add(hint.substring(i, j + 1))
-            i = j + 1
-        }
+        // Every advertised example must be a real JSON object, otherwise the model cannot copy it.
+        val objects = jsonObjectsIn(hint)
 
-        assertEquals("exactly the add and the close examples", 2, objects.size)
+        assertEquals("exactly the four examples", 4, objects.size)
         val actions = objects.map { JSONObject(it).optString("action") }
-        assertEquals(listOf("set_task", "complete_task"), actions)
+        assertEquals(listOf("set_task", "complete_task", "set_goal", "complete_goal"), actions)
+    }
+
+    @Test
+    fun taskHintCarriesFourValidExamples() {
+        val hint = ChatEngine.taskHint()
+
+        for (action in listOf("set_task", "complete_task", "set_goal", "complete_goal")) {
+            assertTrue("the hint must advertise $action", hint.contains("\"action\":\"$action\""))
+        }
+        val objects = jsonObjectsIn(hint)
+        assertEquals("exactly four JSON examples", 4, objects.size)
+        val actions = objects.map { JSONObject(it).optString("action") }
+        assertEquals(listOf("set_task", "complete_task", "set_goal", "complete_goal"), actions)
     }
 }

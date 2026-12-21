@@ -490,7 +490,8 @@ object ChatEngine {
      * The tool protocol is advertised through the [ChatStyle] sections added to the system prompt
      * and through [taskHint] below. Every action named there has a live executor: page reading
      * (`read_url`), documents (`read_document`), images (`look_at_image`), alarms (`set_alarm`,
-     * `cancel_alarm`) and the task list (`set_task`, `complete_task`), plus her own memory tools.
+     * `cancel_alarm`), the task list (`set_task`, `complete_task`) and her goals (`set_goal`,
+     * `complete_goal`), plus her own memory tools.
      */
     internal fun buildMessages(
         root: File,
@@ -503,7 +504,6 @@ object ChatEngine {
         val constitution = readJson(root, "core/constitution.json")
         val state = readJson(root, "memory/L4_state.json")
         val selfModel = readJson(root, "memory/self_model.json")
-        val goals = readJson(root, "memory/goals.json")
         val facts = readJson(root, "memory/L1_facts.json").optJSONArray("facts") ?: JSONArray()
         val diary = readJson(root, "memory/L2_diary.json").optJSONArray("entries") ?: JSONArray()
         val summary = readJson(root, "memory/L3_summary.json").optString("summary").take(4000)
@@ -570,7 +570,7 @@ object ChatEngine {
             "${state.optString("current_focus", selfModel.optString("current_focus"))}. " +
             "Заряд батареи телефона прямо сейчас: $batteryPercent%. " +
             DeviceSensors.timeContext() + " " +
-            "Активные цели: ${goals.optJSONArray("active") ?: JSONArray()}. " +
+            "Активные цели:\n" + (Tasks.goalLines(root).ifBlank { "- нет\n" }) +
             "Незавершённые задачи:\n" + (Tasks.promptLines(root).ifBlank { "- нет\n" }) +
             ChatStyle.architectureSection() +
             ChatStyle.appearanceForMode(root) +
@@ -990,6 +990,8 @@ object ChatEngine {
             "cancel_alarm" -> setOf("action", "id")
             "set_task" -> setOf("action", "text", "source_ids")
             "complete_task" -> setOf("action", "id")
+            "set_goal" -> setOf("action", "text", "source_ids")
+            "complete_goal" -> setOf("action", "id")
             else -> return null
         }
         val keys = action.keys()
@@ -1056,6 +1058,15 @@ object ChatEngine {
                 if (action.optString("text").trim().length !in 3..Tasks.MAX_TEXT) return null
             }
             "complete_task" -> {
+                val id = action.optString("id").trim()
+                if (id.isBlank() || id.length > 200) return null
+            }
+            "set_goal" -> {
+                // The goal store enforces the same bounds; a bad call is rejected as an action
+                // instead of being executed and refused afterwards.
+                if (action.optString("text").trim().length !in 3..Tasks.MAX_GOAL_TEXT) return null
+            }
+            "complete_goal" -> {
                 val id = action.optString("id").trim()
                 if (id.isBlank() || id.length > 200) return null
             }
@@ -1226,6 +1237,20 @@ object ChatEngine {
                 }
                 "complete_task" -> {
                     val result = Tasks.complete(root, params.optString("id"))
+                    result.ok to SecretRedactor.redactText(result.message)
+                }
+                "set_goal" -> {
+                    val sources = ArrayList<String>()
+                    when (val raw = params.opt("source_ids")) {
+                        is JSONArray -> for (i in 0 until raw.length()) sources.add(raw.optString(i))
+                        is String -> raw.split(',').map { it.trim() }
+                            .filter { it.isNotEmpty() }.forEach { sources.add(it) }
+                    }
+                    val result = Tasks.addGoal(root, params.optString("text"), origin, sources)
+                    result.ok to SecretRedactor.redactText(result.message)
+                }
+                "complete_goal" -> {
+                    val result = Tasks.completeGoal(root, params.optString("id"))
                     result.ok to SecretRedactor.redactText(result.message)
                 }
                 else -> false to "Неизвестное действие"
@@ -1583,14 +1608,18 @@ object ChatEngine {
         }.getOrDefault("")
     }
 
-    /** Tool contract for her task list. Always present: tasks are not tied to a single Commander phrase. */
+    /** Tool contract for her task list and her goals. Always present: neither is tied to a phrase. */
     internal fun taskHint(): String =
-        "ТВОИ ЗАДАЧИ. Ты можешь вести список дел — своих и тех, что поручил Командир.\n" +
+        "ТВОИ ЗАДАЧИ И ЦЕЛИ. Ты можешь вести список задач и ставить себе цели.\n" +
         "Добавить задачу: {\"action\":\"set_task\",\"text\":\"...\",\"source_ids\":[\"<id события>\"]}\n" +
         "Закрыть задачу: {\"action\":\"complete_task\",\"id\":\"<id из ответа инструмента или текст задачи>\"}\n" +
+        "Поставить цель: {\"action\":\"set_goal\",\"text\":\"...\",\"source_ids\":[\"<id события>\"]}\n" +
+        "Закрыть цель: {\"action\":\"complete_goal\",\"id\":\"<id из ответа инструмента или текст цели>\"}\n" +
         "Ставь задачу, когда Командир просит что-то не забыть или когда сама решила, что что-то нужно сделать. " +
         "Не выдумывай задачи, которых тебе не поручали и которые ты не решала ставить. " +
-        "Закрывай задачу, когда она выполнена или когда Командир сказал, что она больше не нужна.\n"
+        "Закрывай задачу, когда она выполнена или когда Командир сказал, что она больше не нужна. " +
+        "Задачи — то, что делается и закрывается; цели — то, к чему ты идёшь долго. " +
+        "Ставь цель, когда действительно решила к чему-то идти, закрывай, когда цель достигнута или перестала быть твоей.\n"
 
     private fun readJson(root: File, path: String): JSONObject =
         try { JSONObject(FileManager.read(root, path)) } catch (_: Exception) { JSONObject() }
