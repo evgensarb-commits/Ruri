@@ -25,15 +25,21 @@ class OwnCodeAssetsTest {
         return null
     }
 
-    private fun requireFile(relative: String, what: String): File {
+    private fun requirePath(relative: String, what: String): File {
         val file = resolve(relative)
-        assertTrue("$what not found at $relative", file != null && file.isFile)
+        assertTrue("$what not found at $relative", file != null)
         return file!!
+    }
+
+    private fun requireRegularFile(relative: String, what: String): File {
+        val file = requirePath(relative, what)
+        assertTrue("$what is not a file: $relative", file.isFile)
+        return file
     }
 
     /** Snapshot entries that are copies of existing files, by basename. */
     private fun snapshotFiles(): Map<String, File> {
-        val dir = requireFile("app/src/main/assets/own_code", "own_code snapshot directory")
+        val dir = requirePath("app/src/main/assets/own_code", "own_code snapshot directory")
         assertTrue("own_code must be a directory", dir.isDirectory)
         return dir.listFiles().orEmpty()
             .filter { it.isFile }
@@ -51,7 +57,7 @@ class OwnCodeAssetsTest {
 
     @Test
     fun everyKotlinSourceIsSnapshotByteForByte() {
-        val sourceDir = requireFile("app/src/main/java/com/ruri", "source directory")
+        val sourceDir = requirePath("app/src/main/java/com/ruri", "source directory")
         assertTrue("source directory must exist", sourceDir.isDirectory)
         val snapshot = snapshotFiles()
         val sources = sourceDir.listFiles().orEmpty()
@@ -80,7 +86,7 @@ class OwnCodeAssetsTest {
             "app/src/main/res/xml/filepaths.xml" to "filepaths.xml"
         )
         for ((path, name) in copies) {
-            val source = requireFile(path, "source file")
+            val source = requireRegularFile(path, "source file")
             val copy = snapshot[name]
             assertTrue("missing from assets/own_code in the APK: $name", copy != null)
             assertSameBytes(source, copy!!)
@@ -89,7 +95,7 @@ class OwnCodeAssetsTest {
 
     @Test
     fun snapshotHasNoStaleLeftovers() {
-        val sourceDir = requireFile("app/src/main/java/com/ruri", "source directory")
+        val sourceDir = requirePath("app/src/main/java/com/ruri", "source directory")
         val expected = HashSet<String>()
         for (source in sourceDir.listFiles().orEmpty()) {
             if (source.isFile && source.name.endsWith(".kt")) expected.add(source.name)
@@ -99,7 +105,8 @@ class OwnCodeAssetsTest {
             "backup_rules.xml", "data_extraction_rules.xml", "filepaths.xml"
         ))
 
-        val dir = requireFile("app/src/main/assets/own_code", "own_code snapshot directory")
+        val dir = requirePath("app/src/main/assets/own_code", "own_code snapshot directory")
+        assertTrue("own_code must be a directory", dir.isDirectory)
         val actual = dir.listFiles().orEmpty().map { it.name }
         for (name in actual) {
             assertTrue("stale or unexpected file in assets/own_code: $name", name in expected)
