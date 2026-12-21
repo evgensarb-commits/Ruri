@@ -1,32 +1,33 @@
 # Рури (RU-R1) — досье ядра для миграции
 
-Источник: `C:\Users\user\Documents\deepseek-harness\default-workspace\Ruri`, ветка `main`, пакет `com.ruri`, Kotlin/JVM 17, `minSdk 26`, `targetSdk 34`, `versionName 1.5` (`app/build.gradle`). Всё ниже — из кода; ссылки вида `File.kt:123` — номер строки в файле. Если чего-то в коде нет — написано «нет».
+Источник: `C:\Users\user\Documents\deepseek-harness\default-workspace\Ruri`, ветка `main`, ревизия `a36e988` (merge PR #104), пакет `com.ruri`, Kotlin/JVM 17, `minSdk 26`, `targetSdk 34`, `versionName 1.6`, `versionCode 7` (`app/build.gradle`), 21 декабря 2026 года. Всё ниже — из кода на этой ревизии; ссылки вида `File.kt:123` указывают на строку, но при любом расхождении верен код. Если чего-то в коде нет — написано «нет».
 
 Корень данных (`root`) = `context.filesDir` (приватная директория приложения). Все пути в коде относительные: `core/…`, `memory/…`, `backup/…`, `documents/…`.
 
 ---
 
-## 1. КАРТА ФАЙЛОВ (`app/src/main/java/com/ruri/`, 68 файлов, 15 293 строк)
+## 1. КАРТА ФАЙЛОВ (`app/src/main/java/com/ruri/`, 65 файлов, 16 104 строки)
 
 | Файл | Строк | Ответственность | Читает | Пишет |
 |---|---:|---|---|---|
-| ChatEngine.kt | 1554 | Шлюз модели: один ход, сборка промпта, исполнение инструментов, сохранение ответа | core/character.json, core/priorities.json, core/constitution.json, core/config.json (через Route), memory/L0_raw.jsonl, L1_facts, L2_diary, L3_summary, L4_state, self_model, goals | L0_raw (appendEvent), L1_facts (remember_fact), L2_diary (через Diary), L4_state (updateL4State), route_badges.jsonl, commander_reply_queue.json, receipts.json, route_meta.json (RouteMeta), network_diagnostics.jsonl |
-| MainActivity.kt | 1084 | WebView-хост и JS-мост `window.Ruri`; foreground-сервис; ретраи в процессе | через Bridge.read — любой файл, кроме core/secrets.enc.json | core/character.json, core/appearance.json, core/scene_rules.json (`write`), L0_raw (appendEvent), L4_state (onboarding_done), tombstones.json, receipts.json, appearance_proposals.json, appearance.json, config.json, backup/exports/, L3_summary (rebuild) |
+| ChatEngine.kt | 1696 | Шлюз модели: один ход, сборка промпта, исполнение инструментов, сохранение ответа | core/character.json, core/priorities.json, core/constitution.json, core/config.json (через Route), memory/L0_raw.jsonl, L1_facts, L2_diary, L3_summary, L4_state, self_model, goals | L0_raw (appendEvent), L1_facts (remember_fact), L2_diary (через Diary), L4_state (updateL4State), route_badges.jsonl, commander_reply_queue.json, receipts.json, route_meta.json (RouteMeta), network_diagnostics.jsonl |
+| MainActivity.kt | 1102 | WebView-хост и JS-мост `window.Ruri`; foreground-сервис; ретраи в процессе | через Bridge.read — любой файл, кроме core/secrets.enc.json | core/character.json, core/appearance.json, core/scene_rules.json (`write`), L0_raw (appendEvent), L4_state (onboarding_done), tombstones.json, receipts.json, appearance_proposals.json, appearance.json, config.json, backup/exports/, L3_summary (rebuild) |
 | FileManager.kt | 689 | Файловый ввод-вывод: атомарная запись, append-only L0, хвосты, байт-курсор L0, инициализация всех seed-файлов, обновления L4 | всё | core/* (seed), memory/* (seed), L0_raw (append/replaceFromArchive), L4_state |
-| Thinker.kt | 640 | Автономный цикл: гейты, промпт дневника/инициативы, запрос к модели, запись мысли или сообщения в чат | L4_state, L0_raw, config.json, character, priorities, constitution, drives, self_model, goals, L1, L2, L3 | L0_raw, L2_diary (Diary.append), L4_state, emotions.json (через EmotionEngine), route_meta.json, backup/L4_state_corrupt_*.json |
-| ChatStyle.kt | 614 | Секции стиля/режима, бюджет токенов, условия показа подсказок инструментов | config.json, appearance.json, scene_rules.json, L1, L2 | config.json (`roleplay_mode`, `reply_token_limit`) |
+| Thinker.kt | 650 | Автономный цикл: гейты, промпт дневника/инициативы, запрос к модели, запись мысли или сообщения в чат | L4_state, L0_raw, config.json, character, priorities, constitution, drives, self_model, goals, L1, L2, L3 | L0_raw, L2_diary (Diary.append), L4_state, emotions.json (через EmotionEngine), route_meta.json, backup/L4_state_corrupt_*.json |
+| ChatStyle.kt | 651 | Секции стиля/режима, бюджет токенов, условия показа подсказок инструментов | config.json, appearance.json, scene_rules.json, L1, L2 | config.json (`roleplay_mode`, `reply_token_limit`) |
 | EmotionEngine.kt | 604 | Каналы, дельты, распад, гейты инициативы/мысли, парсинг EMOTION_DELTA | core/emotions.json, memory/emotions.json, L4_state | core/emotions.json, memory/emotions.json, L4_state (маркеры), L0_raw |
 | MemoryConsolidator.kt | 538 | Пересборка автобиографии L3 из L1 + self_model + характер (+ последние мысли) | L1, L2, L3, self_model, character, config.json | L3_summary, L0_raw, backup/*_corrupt_*.json, backup/*_invalid_shape_*.json, route_meta.json |
 | FactExtractor.kt | 524 | Инкрементальное извлечение фактов из переписки в L1 | L4_state, fact_extraction_pending.json, L0_raw, L1, config.json | fact_extraction_pending.json, L1_facts, L4_state, L0_raw, backup/*_corrupt_*.json, route_meta.json |
 | Alarms.kt | 487 | Хранилище будильников и парсинг времени (без Android) | memory/alarms.json | memory/alarms.json, L0_raw |
 | DocReader.kt | 426 | Извлечение текста из PDF/DOCX/ODT/TXT/MD, пагинация | documents/* | documents/* |
-| LifeStateEngine.kt | 403 | Локальный жизненный цикл: курсор L0 → L4, потребности, драйвы, self_model, аудит памяти | L4_state, L0_raw, core/drives.json, goals.json, self_model.json | L4_state, core/drives.json, memory/self_model.json, backup/*.corrupt_*.json |
+| LifeStateEngine.kt | 399 | Локальный жизненный цикл: курсор L0 → L4, потребности, драйвы, self_model, аудит памяти | L4_state, L0_raw, core/drives.json, goals.json, self_model.json | L4_state, core/drives.json, memory/self_model.json, backup/*.corrupt_*.json |
 | Transport.kt | 401 | HTTPS `POST /chat/completions` и `GET /models` с поэтапной диагностикой | — (сеть) | — |
 | MemoryRetriever.kt | 390 | Локальный ассоциативный поиск (лексический) по L0/L1/L2/character/appearance/self_model | L0_raw, L1, L2, character, appearance, self_model, tombstones.json, core/emotions.json (lexicon) | — |
 | Route.kt | 354 | Выбор провайдера (4 варианта), модель, base_url, ключ | config.json (публичный и runtime) | config.json (через SecretStore.saveRuntimeConfig), secrets (через SecretStore.setModelKey) |
+| Tasks.kt | 346 | Единое хранилище задач и целей: добавление, закрытие, пределы, журналирование в L0, сохранение повреждённого файла | memory/goals.json | memory/goals.json, L0_raw (task_added/task_completed/goal_added/goal_completed), backup/goals_corrupt_*.json |
 | AlarmScheduler.kt | 321 | Планировщик будильников: AlarmManager → WorkManager fallback | L0_raw (read в rescheduleAll) | L0_raw (alarm_set) |
 | RawLog.kt | 299 | Read-only окно по L0 с байтовым курсором, индекс, проверка существования id | L0_raw | — |
-| SecretStore.kt | 299 | AES-GCM (Android Keystore) хранилище API-ключей; инъекция ключей в runtime-config | config.json, core/secrets.enc.json | core/secrets.enc.json, config.json |
+| SecretStore.kt | 318 | AES-GCM (Android Keystore) хранилище API-ключей; инъекция ключей в runtime-config | config.json, core/secrets.enc.json | core/secrets.enc.json, config.json |
 | AppearanceChange.kt | 292 | Предложения об изменении внешности и решения Командира | appearance_proposals.json, core/appearance.json | appearance_proposals.json, core/appearance.json, L0_raw |
 | CommanderReplyQueue.kt | 285 | Долговечная очередь ответов на сообщения Командира | commander_reply_queue.json, L4_state, L0_raw, receipts.json, tombstones.json | commander_reply_queue.json, backup/commander_reply_queue_corrupt_*.json |
 | RouteMeta.kt | 266 | Телеметрия маршрута: серии, счётчики дня, токены, бюджет автономии | memory/route_meta.json, config.json | memory/route_meta.json |
@@ -38,23 +39,25 @@
 | MemoryPolicy.kt | 207 | Правила фактов: важность, pinned, дедуп по overlap, kind, слияние текстов | — | — |
 | Diagnostics.kt | 207 | Снимок/живая диагностика подключения, лог | network_diagnostics.jsonl, L0_raw, L1, L4_state | network_diagnostics.jsonl |
 | UrlReader.kt | 188 | Безопасное чтение публичной страницы (SSRF-защита, лимиты) | — (сеть) | — |
-| ToolLoop.kt | 186 | Протокол действий: `stripActions`, `runToolLoop`, `unwrapDiaryReply`, `proseCandidate` | — | L0_raw (tool_call/tool_result), emotions.json (onActiveTask) |
+| ToolLoop.kt | 193 | Протокол действий: `stripActions`, `runToolLoop`, `unwrapDiaryReply`, `proseCandidate` | — | L0_raw (tool_call/tool_result), emotions.json (onActiveTask) |
 | Vision.kt | 184 | Проба и описание изображений через провайдера | memory/vision_state.json | memory/vision_state.json, L0_raw |
 | MemoryWeight.kt | 161 | Вес записи, вытеснение из L1/L2 с аудитом | — | L0_raw (eviction_evt) |
-| OutcomeDigest.kt | 155 | Сводка предыдущего хода и проверка «выдуманных» утверждений о возможностях | L0_raw, L4_state | L4_state (pending_correction), L0_raw (claim_mismatch) |
-| Capabilities.kt | 148 | Описание «тела» и границ; заполняет known_capabilities/limitations в self_model | core/capabilities.json, self_model.json | core/capabilities.json, memory/self_model.json |
+| OutcomeDigest.kt | 181 | Сводка предыдущего хода и проверка «выдуманных» утверждений о возможностях | L0_raw, L4_state | L4_state (pending_correction), L0_raw (claim_mismatch) |
+| Capabilities.kt | 161 | Описание «тела» и границ; заполняет known_capabilities/limitations в self_model | core/capabilities.json, self_model.json | core/capabilities.json, memory/self_model.json |
 | RetryPolicy.kt | 132 | Классификация отказов, задержки, тексты | — | — |
 | BackupPolicy.kt | 129 | Rolling-снапшот (JSON) и чекпоинт L4 | core/*, memory/*, L4_state | backup/rolling_meta.json, backup/checkpoints/L4_state.json, backup/rolling/ruri-*.json |
 | Notifier.kt | 125 | Android-уведомления: мысли и будильники | — | — |
 | ReflectionRunner.kt | 121 | Запуск ReflectionPass с моделью | config.json, L4_state, L0_raw | L4_state (last_reflection_at), L1 (через ReflectionPass) |
 | Provenance.kt | 117 | Статусы, проверка источников по L0, challenge/reject | L1, L2, L0_raw (existingIds) | L1, L2, L0_raw |
 | EventQueue.kt | 113 | Долговечная очередь причин пробуждения (коалесценция) | memory/pending_events.json | memory/pending_events.json, backup/pending_events_corrupt_*.json |
+| WebSearch.kt | 110 | Веб-поиск через Serper: запрос `POST https://google.serper.dev/search`, разбор `organic`, лимиты | — (сеть) | — |
 | SceneRules.kt | 108 | Правила сцены для ролевого режима + seed | core/scene_rules.json | — (seed пишет FileManager) |
 | NetState.kt | 108 | Android: online/vpn-флаги, колбэк сети | — | — |
 | DeviceEventMonitor.kt | 104 | Android-события (экран, заряд, время) → L0 | — | L0_raw, pending_events.json |
 | Diary.kt | 100 | Единственный писатель L2 (kind=thought) | L2_diary, L4_state, config.json | L2_diary, L0_raw (diary_linked), backup/unreadable_* |
 | RuriService.kt | 98 | Foreground Service (specialUse) | — | pending_events.json (через Thinker.wake) |
 | SecretRedactor.kt | 94 | Маскировка секретов в тексте и JSON | — | — |
+| OwnCode.kt | 87 | Снимок собственных исходников в APK: копирование при старте, список, страницы по 6000 символов | assets/own_code (APK), own_code/ (private storage) | own_code/ (перезапись при старте) |
 | RouteSelector.kt | 83 | Классификация HTTP-ошибок, `isAdultTopic`, `looksLikeRefusalOrDisclaimer`; enum `Task` | L0_raw (latestCommanderText) | — |
 | DeviceSensors.kt | 73 | `timeContext()` (чистая) + Android-снимок в L4.device | — | — |
 | NotificationTextExtractor.kt | 72 | Извлечение текста из Bundle уведомления | — | — |
@@ -103,7 +106,7 @@
 | `memory/emotions.json` | JSON | EmotionEngine | EmotionEngine, DiaryCadence, MainActivity |
 | `core/emotions.json` | JSON | EmotionEngine.ensure | EmotionEngine, MemoryRetriever |
 | `memory/self_model.json` | JSON | FileManager.init (seed), Capabilities.ensure, LifeStateEngine.updateSelfModel | ChatEngine, Thinker, MemoryConsolidator, MemoryRetriever, Capabilities |
-| `memory/goals.json` | JSON | FileManager.init (seed), upgradeGoalShape | ChatEngine, Thinker, LifeStateEngine (recovery). **Писателей `active`/`active_tasks` в рантайме нет** |
+| `memory/goals.json` | JSON | FileManager.init (seed), upgradeGoalShape, `Tasks.add`/`addGoal`/`complete`/`completeGoal` (инструменты `set_task`, `complete_task`, `set_goal`, `complete_goal`) | ChatEngine, Thinker (строки целей и задач в промпте), Tasks, LifeStateEngine (драйв `completion`), FileManager (восстановление) |
 | `core/appearance.json` | JSON | FileManager.init (seed), AppearanceChange.approve/revert, MainActivity.write | ChatStyle, MemoryRetriever, AppearanceChange |
 | `core/character.json` | JSON | FileManager.init (seed), stripCannedExamples, MainActivity.write | ChatEngine, Thinker, MemoryConsolidator, MemoryRetriever, LifeStateEngine (audit) |
 | `core/scene_rules.json` | JSON | FileManager.init (seed), MainActivity.write | SceneRules.directive (через ChatStyle.roleplayDirective) |
@@ -132,6 +135,7 @@
 | `backup/automatic/ruri_auto_<YYYYMMDD_HHmmss>_<ms>.zip` (≤14, с `manifest.json` sha256) | ZIP | LocalBackupManager | LocalBackupManager |
 | `backup/*_corrupt_*.json`, `*_invalid_shape_*.json`, `unreadable_*.json` | JSON | LifeStateEngine, FactExtractor, MemoryConsolidator, Diary, ReflectionPass, Thinker, CommanderReplyQueue, EventQueue | — (только для восстановления) |
 | `documents/<name>` | бинарарный | DocReader.store | DocReader, Vision |
+| `own_code/<name>` | копия файлов снимка | OwnCode.sync при старте (из `assets/own_code`) | OwnCode.list/read, `read_own_code` |
 
 ### 2.3 Схемы (из кода записи)
 
@@ -225,7 +229,7 @@ Seed (FileManager.kt:215-232): `schema_version: 1`, `mood`, `energy: 7`, `bond: 
 Seed (FileManager.kt:188-199): `schema_version: 1`, `identity`, `project`, `primary_needs[]`, `known_capabilities[]`, `limitations[]`, `current_focus`, `updated_at`. Добавляет LifeStateEngine.updateSelfModel (188-207): `current_state{mood, energy, needs, last_seen_commander, waiting_for_reply, ignored_count, last_processed_event_offset}`, `last_local_cycle_at`, `last_local_reason`, `updated_at`. Capabilities.ensure перезаписывает `known_capabilities` (стартовые токены `chat, local_memory, diary, emotions, initiative` + компактные строки) и `limitations` (без маркеров удалённых «органов»).
 
 #### `memory/goals.json`
-`{ "schema_version": 2, "active": [], "completed": [], "active_tasks": [], "completed_tasks": [], "updated_at": 0 }`. Содержимое элементов в коде не создаётся — только чтение `goals.active` в промпт.
+`{ "schema_version": 2, "active": [], "completed": [], "active_tasks": [], "completed_tasks": [], "updated_at": 0 }`. Единственный источник задач и целей (Tasks.kt:27-31, 59-85, 321-327). Задачи: `active_tasks`/`completed_tasks`, id `task-…`, текст 3..200, до 20 активных. Цели: `active`/`completed`, id `goal-…`, текст 3..400, до 20 активных. Элемент: `{ id, text, created_at, origin, source_event_ids[] }`; при закрытии добавляется `completed_at` и запись переезжает в completed-массив. Каждое изменение журналируется в L0 (`task_added`, `task_completed`, `goal_added`, `goal_completed`). Повреждённый файл копируется в `backup/goals_corrupt_<ts>.json` и не перезаписывается. В L4 второй копии нет: в seed остались пустые ключи `active_goals`/`active_tasks`, но их никто не читает и не обновляет.
 
 #### `core/appearance.json`
 Seed (AppearanceSeed.kt:37-64): `schema_version: 3`, текстовые поля `description, height, figure, build, skin, face, hair, eyes, clothing, accessories, mannerisms, voice, legs, bust, waist, hips, pubic, intimate, underarms`, `updated_at`, `history[]`, `seed`, `lora{path, trigger, style}`. AppearanceChange.approve/revert пишут поле и добавляют в `history` запись `{ts, field, from, to, reason, origin?, proposal_id, source_event_ids?}` (AppearanceChange.kt:194-204, 267-275).
@@ -267,7 +271,7 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 - `memory/clock_pending.json`: `{ pending: [{ label, hour, minute, daily, at, created_at }] }`.
 - `memory/route_badges.jsonl`: `{ ts, route, memory: "полная память" }`.
 - `memory/network_diagnostics.jsonl`: `{ timestamp, provider, model, base_url, vpn, online, result, error_kind, failure_message (≤300), explanation, stage, http_status, dns_ms, connect_tls_ms, write_ms, response_wait_ms, response_body_ms, stages[{name, ok, ms, detail}] }`.
-- `core/capabilities.json`: `{ schema_version: 2, senses[], memory[], actions[], limits[], self_narrative }`.
+- `core/capabilities.json`: `{ schema_version: 6, senses[], memory[], actions[], limits[], self_narrative }`.
 - `core/drives.json`: `{ schema_version: 1, drives[{id, name, level, threshold, enabled, updated_at}], policy{}, last_life_batch_id, evaluated_at }`.
 - `core/secrets.enc.json`: `{ version: 1, algorithm: "AES/GCM/NoPadding", iv: b64, ciphertext: b64 }` → расшифрованное `{ "<routeId>": "<key>" }`.
 
@@ -289,7 +293,7 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 
 ### 3.2 `ChatEngine.buildMessages` — точный порядок (ChatEngine.kt:494-694)
 
-**Чтение данных (500-508):** `core/character.json`, `core/priorities.json`, `core/constitution.json`, `memory/L4_state.json`, `memory/self_model.json`, `memory/goals.json`, `memory/L1_facts.json`(`facts`), `memory/L2_diary.json`(`entries`), `memory/L3_summary.json`(`summary`.take(4000)).
+**Чтение данных (521-528):** `core/character.json`, `core/priorities.json`, `core/constitution.json`, `memory/L4_state.json`, `memory/self_model.json`, `memory/L1_facts.json`(`facts`), `memory/L2_diary.json`(`entries`), `memory/L3_summary.json`(`summary`.take(4000)). Задачи и цели читаются через `Tasks.goalLines` / `Tasks.promptLines` из `memory/goals.json`, а не из L4.
 
 **Подготовка фрагментов (510-549):**
 - `factContext` (510-522): последние **8** фактов; `status == "rejected"` пропускаются (515); формат `- <agePrefix(created_at|updated_at)><text.take(200)>`.
@@ -317,25 +321,21 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 | 14 | 568-569 | `Состояние: <mood>, энергия <energy>, фокус: <current_focus \| self_model.current_focus>` |
 | 15 | 570 | `Заряд батареи телефона прямо сейчас: N%.` |
 | 16 | 571 | `DeviceSensors.timeContext()` — время, часть дня, дата |
-| 17 | 572 | `Активные цели: <goals.active>` |
-| 18 | 573 | `Незавершённые задачи: <L4.active_tasks>` |
-| 19 | 574 | `ChatStyle.architectureSection()` — `КТО ТЫ НА САМОМ ДЕЛЕ` + `КАК ТЫ УСТРОЕНА` (карта L0-L4, remember_fact, что умеет/чего нет) |
-| 20 | 575 | `ChatStyle.appearanceForMode(root)` — `ТВОЯ ВНЕШНОСТЬ…` (+ `ТВОЁ ТЕЛО ПОДРОБНО…` только при `roleplay_mode`) |
-| 21 | 576 | `ChatStyle.memorySelfServiceSection()` — `СВОЯ ПАМЯТЬ — ТЕБЕ РАЗРЕШЕНО…`, recall, read_raw, `appearanceChangeSection()`, challenge_claim |
-| 22 | 577 | `ChatStyle.pendingInsightsSection(root)` — до 5 `assumption`/`challenged` из L1+L2 (пусто, если нет) |
-| 23 | 579-582 | `ChatStyle.chatDirective(root, commanderText, replyBudget)` — `РЕЖИМ ЧАТА (обычный)` + `ДЛИНА ОТВЕТА — ТВОЁ РЕШЕНИЕ…` + gyaru, либо `РЕЖИМ РОЛЕВОЙ ИГРЫ ВКЛЮЧЁН` + `SceneRules.directive` |
-| 24 | 583 | `ChatStyle.webReadHint(commanderText)` — только если `wantsWebRead` |
-| 25 | 584 | `ChatStyle.alarmHint(commanderText)` — только если `wantsAlarm` |
-| 26 | 587 | `ChatStyle.documentHint(commanderText, listDocumentNames)` — если есть документы или `wantsDocumentRead` |
-| 27 | 588-592 | `ChatStyle.imageHint(commanderText, listImageNames, vision)` — если есть изображения или `wantsImageLook` |
-| 28 | 597-604 | `Ты общаешься с Командиром в чате приложения. Отвечай обычной прозой, без служебных блоков…` + исключения (действия выше, `EMOTION_DELTA`) |
-| 29 | 605 | `Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ…` |
-| 30 | 606 | `ТВОЯ АВТОБИОГРАФИЯ (L3):\n<summary ≤4000>` |
-| 31 | 607 | `nowLine(now)` — `СЕЙЧАС: <EEEE d MMMM yyyy, HH:mm>. Относительные возрасты…` |
-| 32 | 608 | `ТВОИ ФАКТЫ (L1):\n<factContext>` |
-| 33 | 609 | `pinnedFactsContext(root)` — `ВАЖНОЕ, ЧТО ТЫ ПОМНИШЬ ВСЕГДА…` (≤5, текст ≤300) |
-| 34 | 610 | `ТВОЙ ДНЕВНИК (L2):\n<diaryContext>` |
-| 35 | 611 | `ПОСЛЕДНИЕ СОБЫТИЯ ТВОЕГО ТЕЛА (L0):\n<bodyEventContext>` |
+| 17 | 592 | `Активные цели:` — `Tasks.goalLines(root)` из `memory/goals.json`, иначе `- нет` |
+| 18 | 593 | `Незавершённые задачи:` — `Tasks.promptLines(root)` из `memory/goals.json`, иначе `- нет` |
+| 19 | 594 | `ChatStyle.architectureSection()` — `КТО ТЫ НА САМОМ ДЕЛЕ` + `КАК ТЫ УСТРОЕНА` (карта L0–L4, remember_fact, web_search, read_url, что умеет/чего нет) |
+| 20 | 595 | `ChatStyle.appearanceForMode(root)` — `ТВОЯ ВНЕШНОСТЬ…` (+ `ТВОЁ ТЕЛО ПОДРОБНО…` только при `roleplay_mode`) |
+| 21 | 596 | `ChatStyle.memorySelfServiceSection()` — `СВОЯ ПАМЯТЬ — ТЕБЕ РАЗРЕШЕНО…`, recall, read_raw, `appearanceChangeSection()`, challenge_claim |
+| 22 | 597 | `taskHint()` — `ТВОИ ЗАДАЧИ И ЦЕЛИ`: set_task, complete_task, set_goal, complete_goal. Всегда |
+| 23 | 598 | `ownCodeHint(root)` — `СВОЙ КОД`: список файлов и страница `read_own_code`. Всегда |
+| 24 | 599 | `ChatStyle.pendingInsightsSection(root)` — до 5 `assumption`/`challenged` из L1+L2 (пусто, если нет) |
+| 25 | 601-604 | `ChatStyle.chatDirective(root, commanderText, replyBudget)` — `РЕЖИМ ЧАТА (обычный)` + `ДЛИНА ОТВЕТА — ТВОЁ РЕШЕНИЕ…` + gyaru, либо `РЕЖИМ РОЛЕВОЙ ИГРЫ ВКЛЮЧЁН` + `SceneRules.directive` |
+| 26 | 605 | `ChatStyle.webReadHint(commanderText)` — только если `wantsWebRead` |
+| 27 | 606 | `ChatStyle.webSearchHint(commanderText, WebSearch.hasKey(root))` — если `wantsWebSearch` **или** задан ключ поиска |
+| 28 | 607 | `ChatStyle.alarmHint(commanderText)` — только если `wantsAlarm` |
+| 29 | 610 | `ChatStyle.documentHint(commanderText, listDocumentNames)` — если есть документы или `wantsDocumentRead` |
+| 30 | 611-615 | `ChatStyle.imageHint(commanderText, listImageNames, vision)` — если есть изображения или `wantsImageLook` |
+| 31 | 620-634 | `Ты общаешься с Командиром в чате приложения…` + исключения (действия выше, `EMOTION_DELTA`), `Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ…`, `ТВОЯ АВТОБИОГРАФИЯ (L3)`, `nowLine`, `ТВОИ ФАКТЫ (L1)`, `pinnedFactsContext`, `ТВОЙ ДНЕВНИК (L2)`, `ПОСЛЕДНИЕ СОБЫТИЯ ТВОЕГО ТЕЛА (L0)` |
 
 **История (613-692):**
 - `messages[0] = {role: "system", content: <system>}` (613).
@@ -350,63 +350,74 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 
 Перед отправкой: `providerMessagesWithFullMemory` — если `hasFullMemoryContext` (есть диалог и system содержит `ТВОЯ АВТОБИОГРАФИЯ`, а `character.json`, `L1`, `L2`, `L3` парсятся), каждое сообщение проходит `SecretRedactor.redactEvent` (ChatEngine.kt:696-742). Если неполный контекст — записывается диагностик `memory_incomplete`, запрос всё равно уходит без редактуры (169-175).
 
-### 3.3 `leanFollowup` (ChatEngine.kt:1318-1347)
-Применяется в `requestToolFollowup` к массиву сообщений перед следующим запросом (1294-1295):
+### 3.3 `leanFollowup` (ChatEngine.kt:1433-1462)
+Применяется в `requestToolFollowup` к массиву сообщений перед следующим запросом (1409):
 1. `messages[0]` (главный system) — всегда.
 2. Все прочие `role: "system"` (включая второй system с recall).
 3. Диалог (`user`/`assistant`) — **последние `keepTurns = 30`** сообщений (минимум 2).
 4. Результаты инструментов — последние **6**; инструментом считается сообщение `user`, начинающееся с `[ИНСТРУМЕНТ`, `РЕЗУЛЬТАТ ИНСТРУМЕНТА` или `ИНСТРУМЕНТ НЕ СРАБОТАЛ`.
 
-Следствие: результаты инструментов **переставляются после диалога** (порядок отличается от исходного). `hasFullMemoryContext` на lean-массиве проверяется заново (1294-1298).
+Следствие: результаты инструментов **переставляются после диалога** (порядок отличается от исходного). Это единственный пункт прежнего списка дефектов, который на `a36e988` остаётся открытым. `hasFullMemoryContext` на lean-массиве проверяется заново (1409).
 
 ### 3.4 Текущие константы
 
 | Константа | Значение | Где |
 |---|---|---|
-| `historyWindow` | 30 сообщений | ChatEngine.kt:658 |
-| `keepTurns` (leanFollowup) | 30 (min 2) | ChatEngine.kt:1318 |
-| tool results в leanFollowup | 6 | ChatEngine.kt:1345 |
+| `historyWindow` | 30 сообщений | ChatEngine.kt:681 |
+| `keepTurns` (leanFollowup) | 30 (min 2) | ChatEngine.kt:1433 |
+| tool results в leanFollowup | 6 | ChatEngine.kt:1460 |
 | `MAX_TOOL_HOPS` (чат) | 8 | ChatEngine.kt:19 |
-| лимит хопов `ToolLoop.runToolLoop` (автономно) | 64 | ToolLoop.kt:89 |
+| лимит хопов `ToolLoop.runToolLoop` (автономно) | 64 | ToolLoop.kt:92 |
 | follow-up запросов Thinker за цикл | 8 | Thinker.kt:196 |
-| `TOOL_RESULT_LIMIT` | 9000 симв. | ChatEngine.kt:28 |
-| `MAX_AUTO_PAGES` / `MAX_AUTO_CHARS` | 25 / 120 000 | ChatEngine.kt:38, 41 |
+| `TOOL_RESULT_LIMIT` (общий лимит результата инструмента) | 9000 симв. | ChatEngine.kt:29 |
+| `DOCUMENT_RESULT_LIMIT` (`read_document`) | 18 000 симв. | ChatEngine.kt:38 |
+| `MAX_AUTO_PAGES` / `MAX_AUTO_CHARS` | 25 / 120 000 (в `read_document` `maxChars` переопределён на 17 200) | ChatEngine.kt:48, 51 |
 | `DocReader.PAGE_CHARS` | 6000 | DocReader.kt:21 |
-| `readWholeDocument` budget в `read_document` | `TOOL_RESULT_LIMIT − 800 = 8200` | ChatEngine.kt:1164 |
-| `summary.take` | 4000 | ChatEngine.kt:508 |
-| факты в чате / подумать (initiative / мысль) | 8 / 12 / 6 | ChatEngine.kt:511, Thinker.kt:391 |
-| дневник в чате / Thinker (initiative / мысль) | 3 / 5 / 2 | ChatEngine.kt:524, Thinker.kt:397 |
-| события тела в чате / Thinker (initiative / мысль) | 6 / 12 / 6 | ChatEngine.kt:542, Thinker.kt:438 |
-| `MemoryRetriever.candidates` (prompt) | 20 | ChatEngine.kt:669 |
+| бюджет `readWholeDocument` внутри `read_document` | `DOCUMENT_RESULT_LIMIT − 800 = 17 200` | ChatEngine.kt:1227 |
+| `summary.take` | 4000 | ChatEngine.kt:528 |
+| факты в чате / подумать (initiative / мысль) | 8 / 12 / 6 | ChatEngine.kt:531, Thinker.kt:394 |
+| дневник в чате / Thinker (initiative / мысль) | 3 / 5 / 2 | ChatEngine.kt:544, Thinker.kt:405 |
+| события тела в чате / Thinker (initiative / мысль) | 6 / 12 / 6 | ChatEngine.kt:562, Thinker.kt:446 |
+| `MemoryRetriever.candidates` (prompt) | 20 | ChatEngine.kt:692 |
 | `MemoryRetriever.SCOPE_MAX_RESULTS` | 60 | MemoryRetriever.kt:313 |
-| `ChatStyle.AUTO_TOKEN_CEILING` (replyBudget по умолчанию) | 4096 | ChatStyle.kt:347 |
-| `ChatStyle.MAX_TOKEN_LIMIT` (`reply_token_limit` слайдер) | 8192 (0 = авто) | ChatStyle.kt:371, 353-357 |
+| `ChatStyle.AUTO_TOKEN_CEILING` (replyBudget по умолчанию) | 4096 | ChatStyle.kt:350 |
+| `ChatStyle.MAX_TOKEN_LIMIT` (`reply_token_limit` слайдер) | 8192 (0 = авто) | ChatStyle.kt:374, 356-360 |
 | `REWRITE_TOKENS` (Thinker, переписывание ролевого поста) | 400 | Thinker.kt:15 |
 | `TURN_IN_FLIGHT_TTL_MS` | 10 мин | ChatEngine.kt:881 |
+| `Tasks.MAX_ACTIVE` / `MAX_TEXT` (задачи) | 20 / 200 | Tasks.kt:28-29 |
+| `Tasks.MAX_ACTIVE_GOALS` / `MAX_GOAL_TEXT` (цели) | 20 / 400 | Tasks.kt:30-31 |
+| `OwnCode.PAGE_CHARS` | 6000 | OwnCode.kt:21 |
+| `WebSearch.MAX_RESULTS` / `MAX_QUERY` | 10 / 300 | WebSearch.kt:22-23 |
 
 ---
 
 ## 4. ИНСТРУМЕНТЫ МОДЕЛИ
 
-`ToolLoop.allowed` (ToolLoop.kt:9-12): `recall, remember_fact, self_check, read_url, read_document, look_at_image, read_raw, challenge_claim, propose_appearance, set_alarm, cancel_alarm`. Валидация — `ChatEngine.parseAction` (ChatEngine.kt:968-1046): принимается только голый `{…}` или fenced ```` ```json {…}``` ````; **лишние ключи → отказ**; исполнение — `executeTool` (1049-1202). Дополнительно распознаются, но не «инструменты»: `write_diary` / `diary` (ToolLoop.kt:51, 63) — текст сохраняется в дневник (раздел 6.6).
+`ToolLoop.allowed` (ToolLoop.kt:9-13): `recall, remember_fact, self_check, read_url, web_search, read_document, look_at_image, read_raw, challenge_claim, propose_appearance, set_alarm, cancel_alarm, set_task, complete_task, set_goal, complete_goal, read_own_code`. Валидация — `ChatEngine.parseAction` (ChatEngine.kt:991-1107): принимается только голый `{…}` или fenced ```` ```json {…}``` ````; **лишние ключи → отказ**; исполнение — `executeTool` (1110-1317). Дополнительно распознаются, но не «инструменты»: `write_diary` / `diary` (ToolLoop.kt:52, 64) — текст сохраняется в дневник (раздел 6.6).
 
 | action | Параметры (допустимые ключи) | Валидация (parseAction) | Что делает | Текст модели |
 |---|---|---|---|---|
-| `recall` | `query`, `scope`?, `limit`? | query 1..300; limit 1..60; scope ∈ `all, messages, facts, diary, notes, self` | `MemoryRetriever.search` (полный скан L0) | `НАЙДЕНО N из M совпадений (область: …)` + строки `- [kind] dd.MM.yyyy HH:mm: text≤320`; пусто → `По запросу «…» ничего не найдено в области: …` |
+| `recall` | `query`, `scope`?, `limit`? | query 1..300; limit 1..10; scope ∈ `all, messages, facts, diary, notes, self` | `MemoryRetriever.search` (L0 читается порциями по 4000 записей / 4 MiB из файла, а не через загруженный хвост; `MAX_RECALL_RESULTS = 10`) | `НАЙДЕНО N из M совпадений (область: …)` + строки `- [kind] dd.MM.yyyy HH:mm: text≤320`; пусто → `По запросу «…» ничего не найдено в области: …` |
 | `remember_fact` | `text`, `source_ids`?, `confidence`? | text 5..300 | `rememberFact` (1421-1497): redact; при секрете → `Факт не сохранён: текст содержит секрет или слишком короткий.`; источники проверяются по L0; дубль (норм. текст) → `Похожий факт уже есть в L1; подтверждений теперь N.` или `…уже был отвергнут Командиром; повторно не добавляю.`; новое → `Запомнила как факт, оснований: N.` / `Запомнила как предположение: не указаны события-основания.` | |
 | `self_check` | — | — | `OutcomeDigest.build` | `=== ИТОГИ И ПРОВЕРЯЕМОСТЬ ПРЕДЫДУЩЕГО ХОДА ===…` |
 | `read_raw` | `after_offset`?, `limit`?, `types`?, `from_ts`?, `to_ts`? | offset ≥0; limit 1..200 | `RawLog.read` (с offset) или `RawLog.readRecent` (без offset — **новые**); типы по умолчанию `CONVERSATIONAL_TYPES` | `ЖУРНАЛ, ПОСЛЕДНИЕ N записей.` / `ЖУРНАЛ с указанного места, N записей.` + `ЭТО ИСТОРИЯ, А НЕ ТЕКУЩИЙ РАЗГОВОР…` + строки `RawLog.describe` |
 | `challenge_claim` | `store`, `claim_id`, `reason`? | store ∈ `L1`,`L2` | `Provenance.challenge` | `Утверждение <id> помечено как оспоренное. Ничего не удалено.` / `… не найдено в <store>.` |
 | `propose_appearance` | `field`, `value`, `reason`?, `source_ids`? | field ∈ `ChatStyle.appearanceFields()`; value 2..400; reason ≤300 | `AppearanceChange.propose(origin="chat")` | сообщения из AppearanceChange (раздел 10) |
 | `read_url` | `url` | ≤2048, `^https?://`, не denied | `UrlReader.read` | текст ≤12 000 симв. или причина отказа |
-| `read_document` | `name`, `page`? | name 1..160; page ≥0 | с `page` — `DocReader.read` (одна страница + маркер `[ПРОДОЛЖЕНИЕ…]`/`[КОНЕЦ ДОКУМЕНТА]`); без — `readWholeDocument(maxChars=8200)` | текст + `[ДОКУМЕНТ ПРОЧИТАН ЦЕЛИКОМ: N стр.]` / `[ПРОЧИТАНО N страниц, дальше текст слишком велик…]` / `[ЧТЕНИЕ ОСТАНОВЛЕНО: …]` |
+| `web_search` | `query`, `limit`? | query 1..300; limit 1..10 | `WebSearch.search` (Serper, `POST https://google.serper.dev/search`); без ключа — честный отказ | заголовки, ссылки и сниппеты (≤10 строк) + `Текст страницы целиком читается инструментом read_url по ссылке.`; пусто → `Поиск ничего не нашёл по запросу «…».` |
+| `read_document` | `name`, `page`? | name 1..160; page ≥0 | с `page` — `DocReader.read` (одна страница + маркер `[ПРОДОЛЖЕНИЕ…]`/`[КОНЕЦ ДОКУМЕНТА]`); без — `readWholeDocument(maxChars=17200)` | текст + `[ДОКУМЕНТ ПРОЧИТАН ЦЕЛИКОМ: N стр.]` / `[ПРОЧИТАНО N страниц, дальше текст слишком велик…]` / `[ЧТЕНИЕ ОСТАНОВЛЕНО: …]` |
 | `look_at_image` | `name` | 1..160 | `Vision.describeDetailed` (Prompt: «Опиши изображение подробно…») | описание ≤4000 или `Изображение «…» не найдено` / `…не является изображением` / причина |
 | `set_alarm` | `at`, `label`?, `kind`? | at 1..120; label ≤80; kind ∈ `once`,`daily` | `Alarms.add` + `AlarmScheduler` + `SystemClock` | `Будильник поставлен: «…» — сегодня 07:30 (id alm-…)` / `Напоминание поставлено: …` + примечание о «Часах»; отказ: `Не поняла время…`, `Это время уже прошло…`, `Слишком далеко вперёд…`, `Не могу поставить: уже 20 активных…` |
 | `cancel_alarm` | `id` | 1..120 | `Alarms.resolveId` (id / label / время) + `cancel` | `Будильник «…» (<id>) отменён. Запись в системных «Часах»…` / `Не нашла активный будильник «…»…` / `…уже не активен.` |
+| `set_task` | `text`, `source_ids`? | text 3..200 | `Tasks.add(origin)` | `Задача добавлена: «…» (id task-…).` / `Такая задача уже есть…` / `Не могу добавить: уже 20 активных задач…` / `…текст содержит секрет.` |
+| `complete_task` | `id` | id 1..200 (id, точный текст или уникальная подстрока) | `Tasks.complete` | `Задача закрыта: «…» (id task-…).` / `Не нашла такую задачу.` / неоднозначная подстрока → `…подходит несколько задач — уточни.` |
+| `set_goal` | `text`, `source_ids`? | text 3..400 | `Tasks.addGoal(origin)` | `Цель добавлена: «…» (id goal-…).` / дубль, предел 20, секрет — как у задачи |
+| `complete_goal` | `id` | id 1..200 | `Tasks.completeGoal` | `Цель закрыта: «…» (id goal-…).` / `Не нашла такую цель.` / неоднозначность |
+| `read_own_code` | `file`?, `page`? | file 1..160 без `/`, `\`, `..`; page ≥0; без файла — список | `OwnCode.list` + `OwnCode.read` (страницы по 6000) | `МОЙ ИСХОДНЫЙ КОД. Доступные файлы (N):` + строки `имя — N строк`; страница: `МОЙ КОД, файл «…», страница N из M.` + `[ПРОДОЛЖЕНИЕ…]`/`[КОНЕЦ ФАЙЛА]` |
 
-Каждый вызов журналируется в L0 как `tool_call` и `tool_result` (`SecretRedactor.redactEvent`, ChatEngine.kt:398-406). Результат обрезается `trimKeepingMarker` (9000, с сохранением хвостовых `[……]` маркеров, ChatEngine.kt:345-368). Исключение → `false to <message>`.
+Каждый вызов журналируется в L0 как `tool_call` и `tool_result` (`SecretRedactor.redactEvent`, ChatEngine.kt:415-425). Результат обрезается `trimKeepingMarker`: `TOOL_RESULT_LIMIT = 9000` для всех инструментов, `DOCUMENT_RESULT_LIMIT = 18 000` для `read_document` (`resultLimitFor`), с сохранением хвостовых `[……]` маркеров (ChatEngine.kt:358-381). Исключение → `false to <message>`.
 
-Подсказки о `read_url`/`read_document`/`look_at_image`/`set_alarm` попадают в system только при лексическом совпадении с сообщением Командира (`ChatStyle.wantsWebRead/wantsDocumentRead/wantsImageLook/wantsAlarm`, ChatStyle.kt:380-501).
+Подсказки о `read_url`/`web_search`/`read_document`/`look_at_image`/`set_alarm` попадают в system только при лексическом совпадении с сообщением Командира (`ChatStyle.wantsWebRead/wantsWebSearch/wantsDocumentRead/wantsImageLook/wantsAlarm`, ChatStyle.kt:383-538); подсказка о поиске показывается ещё и тогда, когда ключ Serper задан. `taskHint()` и `ownCodeHint()` присутствуют всегда.
 
 ---
 
@@ -546,7 +557,7 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 ### 7.2 Ключи (`SecretStore`, SecretStore.kt)
 - Файл `core/secrets.enc.json`: `{version:1, algorithm:"AES/GCM/NoPadding", iv(b64, 12 байт), ciphertext(b64)}`; внутри JSON `{"<routeId>": "<key>"}` (269-279).
 - Ключ шифрования — Android Keystore, alias `ru-r1.api-secrets.v1`, AES-GCM 128-bit tag, `setRandomizedEncryptionRequired(true)` (281-298).
-- Слоты по `id` провайдера: `routeway`, `routerai`, `closerouter` (Route.secretIdFor, 289-293). `Route.setProviderKey` пишет слот, не переключая провайдера (295-305); `setApiKey` — ключ активного (278-285).
+- Слоты по `id` провайдера: `routeway`, `routerai`, `closerouter` (Route.secretIdFor, 289-293), плюс отдельный слот ключа веб-поиска (`WebSearch.SECRET_SLOT`, используется через `SecretStore.hasSecret`/`secretFor`/`setSecret`). `Route.setProviderKey` пишет слот, не переключая провайдера (295-305); `setApiKey` — ключ активного (278-285); `MainActivity.Bridge.setSerperKey` пишет только слот поиска и не касается конфига.
 - В `core/config.json` ключ **никогда** не хранится: `FileManager.write` требует пустой `api_key` (472-482); `saveRuntimeConfig` вычищает (97-101); `migrateLegacyApiKeys` переносит старые ключи из config при init (150-174).
 - `core/secrets.enc.json` исключён из бэкапов (`LocalBackupManager`, `BackupPolicy`), из `Bridge.read`, из `importArchive`.
 
@@ -596,6 +607,7 @@ Seed (SceneRules.kt:67-107): `schema_version: 1`, `enabled: true`, `forbidden[]`
 | `paidModelId()` / `setPaidModelId(id)` | 652 / 716 | Модель paid |
 | `routeraiModelId()` / `setRouteraiModelId(id)` / `setRouteraiKey(k)` / `routeraiKeyState()` | 656 / 659 / 670 / 679 | routerai |
 | `closeRouterModelId()` / `setCloseRouterModelId(id)` / `setCloseRouterKey(k)` / `closeRouterKeyState()` | 687 / 690 / 700 / 709 | closerouter |
+| `setSerperKey(key)` / `serperKeyState()` | 690 / 699 | Ключ веб-поиска Serper в отдельном зашифрованном слоте; `serperKeyState` отдаёт `{has_key}` |
 | `retryPending()` | 727 | Кнопка «ПОВТОРИТЬ»: снять `manual_retry`, запустить ход |
 | `completeChat(callbackId, commanderMessageId)` | 736 | Запустить ход чата; результат через `window.onNativeChatResult/Error` |
 | `hasPostNotificationsPermission()` / `requestPostNotificationsPermission()` | 776 / 780 | Разрешение на уведомления |
@@ -632,7 +644,7 @@ Kotlin → JS (`evaluateJavascript`): `window.startOnboarding()` (95), `window.o
 | **WorkManager** (`androidx.work:work-runtime-ktx`) | LifeScheduler (`PeriodicWorkRequest`, `OneTimeWorkRequest`, `RuriLifeWorker`), AlarmScheduler (`AlarmFallbackWorker`) | Заменить на планировщик платформы (периодика 15 мин, отложенные one-time задачи, backoff 30 с) |
 | **AlarmManager** (`setAlarmClock`, `setExactAndAllowWhileIdle`, `canScheduleExactAlarms`) | AlarmScheduler.kt:191-240 | Точный будильник платформы; сохранить fallback «неточность» и журналирование `exact/via` |
 | **BroadcastReceiver**: `BOOT_COMPLETED`, `SCREEN_ON/OFF`, `USER_PRESENT`, `POWER_*`, `TIME_*`, `BATTERY_*`, `STORAGE_*` | BootReceiver, AlarmReceiver, DeviceEventMonitor | События загрузки/экрана/заряда/времени |
-| **WebView + `@JavascriptInterface`** | MainActivity | Весь UI — `assets/index.html`; нужен эквивалент моста с теми же 70+ методами и 6 обратными вызовами |
+| **WebView + `@JavascriptInterface`** | MainActivity | Весь UI — `assets/index.html`; нужен эквивалент моста с теми же 61 уникальным методом и 6 обратными вызовами |
 | **NotificationListenerService** | NotificationMonitor | Источник `phone_notification` (title/text/package) |
 | **Foreground Service** (`foregroundServiceType=specialUse`, канал `ruri_life`) | RuriService, MainActivity.startRuriService | Фоновое присутствие |
 | **Notifications** (каналы `ruri_thoughts`, `ruri_alarms`; `POST_NOTIFICATIONS`) | Notifier, MainActivity | Уведомления мысль/будильник |
@@ -646,14 +658,14 @@ Kotlin → JS (`evaluateJavascript`): `window.startOnboarding()` (95), `window.o
 | `Context.filesDir` как `root` | все | Корень данных |
 | Разрешения в манифесте | AndroidManifest.xml:25-39 | `INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE(_SPECIAL_USE), RECEIVE_BOOT_COMPLETED, PACKAGE_USAGE_STATS, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, POST_NOTIFICATIONS, WAKE_LOCK, SCHEDULE_EXACT_ALARM, USE_EXACT_ALARM` |
 
-Не зависят от Android (переносятся как есть): FileManager, ChatEngine (кроме `DeviceSensors.timeContext` — чистая), EmotionEngine, Thinker.buildPrompt (кроме `BatteryLevel`/`timeContext` — параметры), FactExtractor, MemoryConsolidator, ReflectionPass, NightAudit, Provenance, MemoryPolicy, MemoryWeight, MemoryRetriever, RawLog, Diary, DiaryCadence, Alarms, AppearanceChange, SceneRules, ChatStyle, Capabilities, OutcomeDigest, RetryPolicy, RouteSelector, Route, MemoryRoute, RouteMeta, CommanderReplyQueue, EventQueue, Tombstone, Receipts, OfflineQueue, SecretRedactor, StyleGuard, DocReader, UrlReader, Transport (`HttpURLConnection`), Vision (`Base64`), LocalBackupManager, BackupPolicy (`charging/idle`).
+Не зависят от Android (переносятся как есть): FileManager, ChatEngine (кроме `DeviceSensors.timeContext` — чистая), EmotionEngine, Thinker.buildPrompt (кроме `BatteryLevel`/`timeContext` — параметры), FactExtractor, MemoryConsolidator, ReflectionPass, NightAudit, Provenance, MemoryPolicy, MemoryWeight, MemoryRetriever, RawLog, Diary, DiaryCadence, Alarms, AppearanceChange, SceneRules, ChatStyle, Capabilities, OutcomeDigest, RetryPolicy, RouteSelector, Route, MemoryRoute, RouteMeta, CommanderReplyQueue, EventQueue, Tombstone, Receipts, OfflineQueue, SecretRedactor, StyleGuard, DocReader, UrlReader, WebSearch (`HttpURLConnection`), Transport (`HttpURLConnection`), Vision (`Base64`), LocalBackupManager, BackupPolicy (`charging/idle`), Tasks (чистая файловая работа). `OwnCode` требует `Context.assets` только в `sync`. 
 
 ---
 
 ## 10. НЕОЧЕВИДНЫЕ ПРАВИЛА (инварианты)
 
 1. **L0 append-only.** Только `appendEvent`; `write` на L0 запрещён (`FileManager.kt:466-471`); замена — лишь `replaceL0FromArchive` с проверкой дублей id. Удаление сообщения = `tombstones.json` + L0 `message_deleted`, сама строка в L0 остаётся. Тесты: `EventQueueTest.l0AppendsEventsAndRejectsOrdinaryOverwrite`, `BMessageLifecycleTest.deletedMessagesAndDiaryEntriesAreNotRecalled`.
-2. **Отклонённые факты не воскресают.** `rememberFact` → `…уже был отвергнут Командиром; повторно не добавляю` (ChatEngine.kt:1453-1455); `FactExtractor` пропускает `rejected`/`challenged` при дубле (252-253) и не обновляет `last_confirmed_at`; `ReflectionPass.store` → `false` (142); в промпт чата (515), `MemoryRetriever` (151), `pinnedFacts` (66) rejected не попадают; вес rejected = 0 (MemoryWeight.kt:25). *Расхождение:* `Thinker.buildPrompt` (389-394) **не** фильтрует rejected и не показывает статус — при переносе решить.
+2. **Отклонённые факты не воскресают.** `rememberFact` → `…уже был отвергнут Командиром; повторно не добавляю` (ChatEngine.kt:1567-1569); `FactExtractor` пропускает `rejected`/`challenged` при дубле (252-253) и не обновляет `last_confirmed_at`; `ReflectionPass.store` → `false` (142); в промпт чата (`buildMessages`, фильтр `status == "rejected"`) и в промпт автономной мысли (`Thinker.buildPrompt`, тот же фильтр) rejected не попадают; оспоренные (`challenged`) остаются видимыми в `pendingInsightsSection`; `MemoryRetriever` (151) и `pinnedFacts` (66) rejected не отдают; вес rejected = 0 (MemoryWeight.kt:25).
 3. **Provenance.** Каждая запись L1/L2 имеет `source_event_ids`, проверенные через `RawLog.existingIds` по L0 (`Provenance.verifiedSources`); без источников → `status: assumption`, `confirmations: 0`. `challenge` ничего не удаляет (status `challenged`), `reject` сохраняет источники как след ошибки (Provenance.kt:53-108). Факт из чата с выдуманными `source_ids` станет предположением. Тест: `FactExtractorTest.acceptsOnlyHighConfidenceFactsWithCommanderEvidence`.
 4. **Факт extractor'а**: `confidence ≥ 0.82`; доказательства — только id сообщений Командира (`who=commander`) **и** существующие в L0; `explicit` → ≥1, иначе ≥2 (FactExtractor.kt:210-222); чувства Рури (`looksLikeOwnState` с kind `commander`) отбрасываются (236-237); текст с `[REDACTED_SECRET]` не сохраняется; `category: commander_task` = поручение Командира.
 5. **Дедуп по overlap.** `MemoryPolicy.findDuplicateText`: точная нормализованная строка, затем `overlapRatio ≥ 0.8` (доля общих токенов от **меньшего** множества; стоп-слова и токены <3 отбрасываются). При дубле текст **сливается** (`mergeTexts`: более информативный вариант выигрывает, уникальные части дописываются через запятую, ≤300), `confidence`/`importance` — только вверх, `source_event_ids` объединяются. `rememberFact` дедупит только по нормализованной строке и увеличивает `confirmations`.
@@ -673,13 +685,13 @@ Kotlin → JS (`evaluateJavascript`): `window.startOnboarding()` (95), `window.o
 19. **Вытеснение по весу, не по возрасту**: `weight = 0.5^(дней/45) · (1 + ln(1+confirmations)) · sourceFactor · statusFactor` (MemoryWeight.kt:46-60); каждый eviction — L0 `eviction_evt`; входящая запись никогда не вытесняется сама (83-109). Лимиты 500 (L1) и 500 (L2).
 20. **Секреты маскируются до любого хранения**: `appendEvent`, записи L1/L2/L3, результаты инструментов, промпты Thinker/Consolidator (`SecretRedactor`: помеченные пароли/коды/токены/номера карт по Luhn). `remember_fact` с плейсхолдером отклоняется.
 21. **Ограниченные бюджеты автономии**: ReflectionPass — 60 событий, 256 КБ, 8 записей за проход, интервал 6 ч (`last_reflection_at` в L4); NightAudit — только в час `04`, один раз в сутки, ≤6 фактов, требует бюджет автономии; Thinker — ≤8 follow-up. Курсор Reflection двигается только мимо реально прочитанного (ReflectionPass.kt:99-103).
-22. **Показ инструментов условный**: `read_url`/`read_document`/`look_at_image`/`set_alarm` объявляются только при совпадении слов в сообщении Командира; `«без JSON»` имеет исключение для действий выше и `EMOTION_DELTA` (ChatEngine.kt:593-604). `parseAction` отвергает лишние ключи; `stripActions` принимает JSON и внутри прозы (и в fence), `parseAction` — только голый объект.
-23. **Проверка «выдуманных способностей»** (`OutcomeDigest.verifyClaims`, вызывается после каждого ответа чата и мысли): если текст утверждает «поискал/нашёл в интернете», «прочитал документ/страницу», «на фото…» → L4 `pending_correction` (показывается один раз в следующем промпте Thinker) + L0 `claim_mismatch`. *Расхождение:* `read_url`/`read_document`/`look_at_image` реально существуют, но regex срабатывает и на честные ответы — при переносе пересмотреть (OutcomeDigest.kt:117-154). Также `Capabilities`/`architectureDetail` всё ещё говорят «нет чтения документов/изображений» в части текстов (`retiredOrganMarkers` содержит `файл`, `документ`, `изображен`).
+22. **Показ инструментов условный**: `read_url`/`read_document`/`look_at_image`/`set_alarm`/`web_search` объявляются только при совпадении слов в сообщении Командира (`web_search` — ещё и при заданном ключе); `taskHint` и `ownCodeHint` присутствуют всегда. Подсказка не меняет доступность: если инструмент разрешён, он исполняется и без подсказки (`recall` — всегда; тест `WebSearchTest.recallHintDoesNotChangeAvailabilityWhenToolIsAllowed`, PR #101). `«без JSON»` имеет исключение для действий выше и `EMOTION_DELTA` (ChatEngine.kt:620-634). `parseAction` отвергает лишние ключи; `stripActions` принимает JSON и внутри прозы (и в fence), `parseAction` — только голый объект.
+23. **Проверка «выдуманных способностей» сверяется с журналом** (`OutcomeDigest.verifyClaims`, вызывается после каждого ответа чата и мысли). Утверждение «поискал/нашёл в интернете», «прочитал документ/страницу», «на фото…» считается расхождением **только если в текущем ходе не было успешного `tool_result`** для `web_search` (поиск), `read_document` или `read_url` (чтение), `look_at_image` (изображение). Ход — отрезок журнала от последнего сообщения Командира или более позднего `wake` до последнего ответа Рури; пока ответа нет, ход открыт до конца журнала (`currentTurnEvents`). При расхождении — L4 `pending_correction` (показывается один раз в следующем промпте) + L0 `claim_mismatch`. Тесты: `OutcomeDigestClaimsTest`. Тексты `Capabilities`/`architectureDetail` объявляют поиск, документы и изображения живыми инструментами; `retiredOrganMarkers` = `shelf`, `полк`, `vision` (Capabilities.kt:118-120), схема 6.
 24. **Внешность меняет только Командир**: `propose_appearance` → предложение (`pending`, ≤5), `approve` пишет `core/appearance.json` + `history`; отклонённое повторно не предлагается (AppearanceChange.kt:96-106). Модель не имеет инструмента записи в appearance.
 25. **Будильники**: пропущенный момент не «звенит» задним числом (`MISSED_GRACE_MS = 60 000`; `boot_alarm_skipped`); сработавший пишет и `alarm_fired`, и `message` от Рури («Сработал будильник: …») — иначе он невидим для recall (Alarms.kt:216-235); `daily` остаётся активным, `once` → `done`; отмена по id / уникальной подписи / времени. Открывать «Часы» можно только по явной просьбе в этом ходе (SystemClock, `visibleAllowed`).
 26. **Темп дневника — не планировщик**: его решает `DiaryCadence` (усталость ≥95 → пауза; 60→120→240 мин), рутинный пробег без права записи не стоит запроса к модели (`DiaryCadenceTest.aRoutineWakeThatCannotWriteIsNotPaidFor`).
 27. **Командир не ждёт из-за обслуживания**: extraction/consolidation/reflection/audit запускаются только если нет pending-ответов (LifeScheduler.kt:175-189); автономия не тратит его дневной лимит (`autonomy_day_count` отдельно от `day_count`).
-28. **`goals.json` фактически не ведётся** — есть seed и миграция формы, но ни один код не добавляет цели/задачи; блоки «Активные цели»/«Незавершённые задачи» в промпте всегда пусты, если Командир не редактирует файл вручную.
+28. **Задачи и цели ведёт `Tasks.kt`.** `memory/goals.json` (схема 2) — единственный источник обоих списков; инструменты `set_task`, `complete_task`, `set_goal`, `complete_goal` добавляют и закрывают записи, каждое изменение уходит в L0 соответствующим событием. Промпт чата и промпт автономной мысли показывают строки из этого файла через `Tasks.promptLines` / `Tasks.goalLines`; в L4 второй копии нет (в seed L4 остались пустые ключи `active_goals`/`active_tasks`, которые никто не читает и не обновляет). Повреждённый файл копируется в `backup/goals_corrupt_<ts>.json` и не перезаписывается. Тесты: `TasksTest`, `GoalsTest`, `TaskToolsTest`.
 29. **Комментарии в коде местами устарели**: «No tool protocol is advertised» (ChatEngine.kt:487-493) при наличии `memorySelfServiceSection`; «30-minute cadence» (LifeScheduler.kt:21) при 15 мин; `initiative_threshold` в `promptSection` печатается с fallback 40 при фактическом 30 (EmotionEngine.kt:450 vs 341).
 30. **`initiativeRoll` детерминирован** (hash now ^ pressure ^ lastSeen ^ lastInitiative) — одинаковое «случайное» значение при повторной оценке с теми же входами; логируется в L0 (`AuditableInitiativeRollTest`).
 
@@ -687,8 +699,8 @@ Kotlin → JS (`evaluateJavascript`): `window.startOnboarding()` (95), `window.o
 
 ## Прочитанные файлы
 
-**main (все 68):** `AlarmReceiver.kt`, `AlarmScheduler.kt`, `Alarms.kt`, `AppearanceChange.kt`, `AppearanceSeed.kt`, `BackupPolicy.kt`, `BatteryLevel.kt`, `Capabilities.kt`, `ChatEngine.kt`, `ChatStyle.kt`, `CommanderReplyQueue.kt`, `DeviceEventMonitor.kt`, `DeviceSensors.kt`, `Diagnostics.kt`, `Diary.kt`, `DiaryCadence.kt`, `DocReader.kt`, `EmotionEngine.kt`, `EventQueue.kt`, `FactExtractor.kt`, `FileManager.kt`, `LifeScheduler.kt`, `LifeStateEngine.kt`, `LocalBackupManager.kt`, `MainActivity.kt`, `MemoryConsolidator.kt`, `MemoryPolicy.kt`, `MemoryRetriever.kt`, `MemoryRoute.kt`, `MemoryWeight.kt`, `NetState.kt`, `NetworkDiagnostics.kt`, `NightAudit.kt`, `NotificationMonitor.kt`, `NotificationTextExtractor.kt`, `Notifier.kt`, `OfflineQueue.kt`, `OutcomeDigest.kt`, `Provenance.kt`, `RawLog.kt`, `Receipts.kt`, `ReflectionPass.kt`, `ReflectionRunner.kt`, `RetryPolicy.kt`, `Route.kt`, `RouteMeta.kt`, `RouteRecovery.kt`, `RouteSelector.kt`, `RuriService.kt`, `SceneRules.kt`, `SecretRedactor.kt`, `SecretStore.kt`, `StyleGuard.kt`, `SystemClock.kt`, `Thinker.kt`, `Tombstone.kt`, `ToolLoop.kt`, `Transport.kt`, `UrlReader.kt`, `UsageAccessSensor.kt`, `Vision.kt`, `BootReceiver.kt`.
+**main (все 65):** `AlarmReceiver.kt`, `AlarmScheduler.kt`, `Alarms.kt`, `AppearanceChange.kt`, `AppearanceSeed.kt`, `BackupPolicy.kt`, `BatteryLevel.kt`, `Capabilities.kt`, `ChatEngine.kt`, `ChatStyle.kt`, `CommanderReplyQueue.kt`, `DeviceEventMonitor.kt`, `DeviceSensors.kt`, `Diagnostics.kt`, `Diary.kt`, `DiaryCadence.kt`, `DocReader.kt`, `EmotionEngine.kt`, `EventQueue.kt`, `FactExtractor.kt`, `FileManager.kt`, `LifeScheduler.kt`, `LifeStateEngine.kt`, `LocalBackupManager.kt`, `MainActivity.kt`, `MemoryConsolidator.kt`, `MemoryPolicy.kt`, `MemoryRetriever.kt`, `MemoryRoute.kt`, `MemoryWeight.kt`, `NetState.kt`, `NetworkDiagnostics.kt`, `NightAudit.kt`, `NotificationMonitor.kt`, `NotificationTextExtractor.kt`, `Notifier.kt`, `OfflineQueue.kt`, `OutcomeDigest.kt`, `OwnCode.kt`, `Provenance.kt`, `RawLog.kt`, `Receipts.kt`, `ReflectionPass.kt`, `ReflectionRunner.kt`, `RetryPolicy.kt`, `Route.kt`, `RouteMeta.kt`, `RouteRecovery.kt`, `RouteSelector.kt`, `RuriService.kt`, `SceneRules.kt`, `SecretRedactor.kt`, `SecretStore.kt`, `StyleGuard.kt`, `SystemClock.kt`, `Tasks.kt`, `Thinker.kt`, `Tombstone.kt`, `ToolLoop.kt`, `Transport.kt`, `UrlReader.kt`, `UsageAccessSensor.kt`, `Vision.kt`, `WebSearch.kt`, `BootReceiver.kt`.
 
-**test (полностью):** `WriteDiaryNeverLostTest.kt`, `DiaryThoughtOnlyTest.kt`, `EmotionNeedsInitiativeTest.kt`, `ThinkerTest.kt`, `FactExtractorTest.kt`, `MemoryRetrieverTest.kt`, `DiaryCadenceTest.kt`. **test (список тестов через grep):** `AlarmsTest.kt`, `BackupPolicyTest.kt`, `BMessageLifecycleTest.kt`, `CommanderPresenceRegressionTest.kt`, `CommanderReplyQueueTest.kt`, `EmotionEngineTest.kt`, `EventQueueTest.kt`, `LifeStateRecoveryTest.kt`, `LocalBackupManagerTest.kt`, `MemoryConsolidatorTest.kt`, `NotificationDeduperTest.kt`, `NotificationTextExtractorTest.kt`, `OfflineQueueTest.kt`, `RuriDownGradeTest.kt` (5617 строк, только имена тестов), `RouteMetaTest.kt`, `SecretRedactorTest.kt`, `SecretStorePublicConfigTest.kt`, `StrictRefusalRegexTest.kt`.
+**test (33 файла):** `AlarmsTest.kt`, `BackupPolicyTest.kt`, `BMessageLifecycleTest.kt`, `CommanderPresenceRegressionTest.kt`, `CommanderReplyQueueTest.kt`, `DiaryCadenceTest.kt`, `DiaryThoughtOnlyTest.kt`, `DocumentResultLimitTest.kt`, `EmotionEngineTest.kt`, `EmotionNeedsInitiativeTest.kt`, `EventQueueTest.kt`, `FactExtractorTest.kt`, `GoalsTest.kt`, `LifeStateRecoveryTest.kt`, `LocalBackupManagerTest.kt`, `MemoryConsolidatorTest.kt`, `MemoryRetrieverTest.kt`, `NotificationDeduperTest.kt`, `NotificationTextExtractorTest.kt`, `OfflineQueueTest.kt`, `OutcomeDigestClaimsTest.kt`, `OwnCodeAssetsTest.kt`, `OwnCodeTest.kt`, `RouteMetaTest.kt`, `RuriDownGradeTest.kt`, `SecretRedactorTest.kt`, `SecretStorePublicConfigTest.kt`, `StrictRefusalRegexTest.kt`, `TasksTest.kt`, `TaskToolsTest.kt`, `ThinkerTest.kt`, `WebSearchTest.kt`, `WriteDiaryNeverLostTest.kt`.
 
-**прочее:** `app/build.gradle`, `app/src/main/AndroidManifest.xml`; список ресурсов (`assets/index.html`, `res/xml/*`) — без чтения содержимого.
+**прочее:** `app/build.gradle`, `app/src/main/AndroidManifest.xml`; список ресурсов (`assets/index.html`, `assets/own_code/*`, `res/xml/*`).
