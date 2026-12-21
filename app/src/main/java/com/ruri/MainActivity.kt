@@ -49,6 +49,9 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         FileManager.init(filesDir)
+        // Her own code ships in the APK; copy it into private storage so read_own_code has it.
+        // A failed copy must never keep the app from starting.
+        runCatching { OwnCode.sync(this) }
         // Single route, canonical provider section. Never touches memory files.
         Route.ensure(filesDir)
         Notifier.init(this)

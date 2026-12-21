@@ -474,6 +474,7 @@ object Thinker {
             "Активные цели:\n" + (Tasks.goalLines(root).ifBlank { "- нет\n" }) +
             "Незавершённые задачи, которые нужно продолжить:\n" + (Tasks.promptLines(root).ifBlank { "- нет\n" }) + "\n" +
             ChatEngine.taskHint() +
+            ChatEngine.ownCodeHint(root) +
             "Воспоминания, найденные по ассоциациям: " + (if (recalledMemories.isBlank()) "подходящих записей не найдено" else "\n" + recalledMemories) + "\n" +
             "Ниже — ТВОЯ ДОЛГОСРОЧНАЯ ПАМЯТЬ. Это не контекст одного диалога; ты помнишь между сессиями.\n" +
             "ТВОИ ФАКТЫ (L1):\n" + factText + "\n" +

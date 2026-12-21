@@ -491,7 +491,7 @@ object ChatEngine {
      * and through [taskHint] below. Every action named there has a live executor: page reading
      * (`read_url`), documents (`read_document`), images (`look_at_image`), alarms (`set_alarm`,
      * `cancel_alarm`), the task list (`set_task`, `complete_task`) and her goals (`set_goal`,
-     * `complete_goal`), plus her own memory tools.
+     * `complete_goal`), her own source code (`read_own_code`), plus her own memory tools.
      */
     internal fun buildMessages(
         root: File,
@@ -576,6 +576,7 @@ object ChatEngine {
             ChatStyle.appearanceForMode(root) +
             ChatStyle.memorySelfServiceSection() +
             taskHint() +
+            ownCodeHint(root) +
             ChatStyle.pendingInsightsSection(root) +
             // The ceiling goes into the prompt so she knows her room and decides the length.
             ChatStyle.chatDirective(
@@ -992,6 +993,7 @@ object ChatEngine {
             "complete_task" -> setOf("action", "id")
             "set_goal" -> setOf("action", "text", "source_ids")
             "complete_goal" -> setOf("action", "id")
+            "read_own_code" -> setOf("action", "file", "page")
             else -> return null
         }
         val keys = action.keys()
@@ -1069,6 +1071,16 @@ object ChatEngine {
             "complete_goal" -> {
                 val id = action.optString("id").trim()
                 if (id.isBlank() || id.length > 200) return null
+            }
+            "read_own_code" -> {
+                // The name is a base name, never a path: no separator and no parent reference may
+                // reach the file system. A missing name is a valid listing request.
+                if (action.has("file")) {
+                    val file = action.optString("file")
+                    if (file.length !in 1..160) return null
+                    if (file.contains('/') || file.contains('\\') || file.contains("..")) return null
+                }
+                if (action.has("page") && action.optInt("page", -1) < 0) return null
             }
             "self_check" -> Unit
         }
@@ -1252,6 +1264,30 @@ object ChatEngine {
                 "complete_goal" -> {
                     val result = Tasks.completeGoal(root, params.optString("id"))
                     result.ok to SecretRedactor.redactText(result.message)
+                }
+                "read_own_code" -> {
+                    if (params.optString("file").isBlank()) {
+                        // No file named: list the snapshot. An honest "not yet" beats a failure
+                        // the model then explains as a broken tool.
+                        val names = OwnCode.list(root)
+                        if (names.isEmpty()) {
+                            false to "Мой код пока не скопирован в память приложения; попробуй позже."
+                        } else {
+                            val counts = OwnCode.lineCounts(root).toMap()
+                            val body = StringBuilder("МОЙ ИСХОДНЫЙ КОД. Доступные файлы (${names.size}):\n")
+                            names.take(80).forEach { name ->
+                                body.append(name).append(" — ")
+                                    .append(counts[name] ?: 0).append(" строк\n")
+                            }
+                            if (names.size > 80) body.append("…и ещё ${names.size - 80} файлов\n")
+                            body.append(
+                                "Открыть файл: {\"action\":\"read_own_code\",\"file\":\"<имя>\",\"page\":0}"
+                            )
+                            true to body.toString()
+                        }
+                    } else {
+                        OwnCode.read(root, params.optString("file"), params.optInt("page", 0))
+                    }
                 }
                 else -> false to "Неизвестное действие"
             }
@@ -1620,6 +1656,20 @@ object ChatEngine {
         "Закрывай задачу, когда она выполнена или когда Командир сказал, что она больше не нужна. " +
         "Задачи — то, что делается и закрывается; цели — то, к чему ты идёшь долго. " +
         "Ставь цель, когда действительно решила к чему-то идти, закрывай, когда цель достигнута или перестала быть твоей.\n"
+
+    /**
+     * Her own source code as a prompt section. Always present, like [taskHint]: it is not tied to
+     * a phrase. The count comes from the same [OwnCode] snapshot the tool reads, and stays honest
+     * when nothing has been copied yet ("несколько" rather than "0").
+     */
+    internal fun ownCodeHint(root: File): String {
+        val count = OwnCode.list(root).size
+        val shown = if (count > 0) count.toString() else "несколько"
+        return "СВОЙ КОД. Ты можешь прочитать исходный код, по которому живёшь: $shown файлов — Kotlin, интерфейс, манифест.\n" +
+            "Список файлов: {\"action\":\"read_own_code\"}\n" +
+            "Страница файла: {\"action\":\"read_own_code\",\"file\":\"ChatEngine.kt\",\"page\":0}\n" +
+            "Это правда о том, как ты устроена. Когда спрашивают, как ты работаешь, — прочитай код, а не догадывайся. Не выдумывай устройства, которого в коде нет.\n"
+    }
 
     private fun readJson(root: File, path: String): JSONObject =
         try { JSONObject(FileManager.read(root, path)) } catch (_: Exception) { JSONObject() }
