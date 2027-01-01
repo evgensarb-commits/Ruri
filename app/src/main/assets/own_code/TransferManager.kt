@@ -237,8 +237,9 @@ object TransferManager {
                     "Не удалось создать копию перед восстановлением: каталог не создан"
                 )
 
+            var repairedIds = 0
             try {
-                applyEntries(root, verified)
+                repairedIds = applyEntries(root, verified)
                 deleteStaleFiles(root, verified.entries.keys)
                 applySecrets(root, verified.secrets)
             } catch (e: Exception) {
@@ -256,9 +257,14 @@ object TransferManager {
                 )
             }
 
+            val message = if (repairedIds > 0) {
+                "Восстановлено файлов: ${verified.entries.size}; исправлено дублирующихся id: $repairedIds"
+            } else {
+                "Восстановлено файлов: ${verified.entries.size}"
+            }
             return@synchronized RestoreResult(
                 true,
-                "Восстановлено файлов: ${verified.entries.size}",
+                message,
                 verified.entries.size,
                 preDir.name
             )
@@ -444,10 +450,11 @@ object TransferManager {
 
     // ---------------------------------------------------------------- apply
 
-    private fun applyEntries(root: File, verified: Verified) {
-        verified.entries[L0_PATH]?.let {
+    /** Returns the number of duplicate L0 ids repaired while installing the archived journal. */
+    private fun applyEntries(root: File, verified: Verified): Int {
+        val repaired = verified.entries[L0_PATH]?.let {
             FileManager.replaceL0FromArchive(root, it.readText(Charsets.UTF_8))
-        }
+        } ?: 0
         for ((path, staged) in verified.entries.toSortedMap()) {
             when (path) {
                 L0_PATH -> Unit
@@ -455,6 +462,7 @@ object TransferManager {
                 else -> copyAtomic(root, path, staged)
             }
         }
+        return repaired
     }
 
     private fun applySecrets(root: File, secrets: JSONObject) {

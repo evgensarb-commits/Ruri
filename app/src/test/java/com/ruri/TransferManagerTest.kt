@@ -301,7 +301,209 @@ class TransferManagerTest {
         assertEquals("msg-42", state.optString("last_emotion_msg_id"))
     }
 
+    // ------------------------------------------------------------ 9. duplicate L0 ids
+
+    @Test
+    fun duplicateIdsAreRepairedNotRejected() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val content = listOf(
+            """{"id":"shelf-1-100","type":"message","who":"commander","text":"first"}""",
+            """{"id":"shelf-1-100","type":"message","who":"ruri","text":"second"}""",
+            """{"id":"unique-1","type":"message","who":"commander","text":"third"}"""
+        ).joinToString("\n")
+
+        val repaired = FileManager.replaceL0FromArchive(root, content)
+
+        assertEquals(1, repaired)
+        val lines = l0Lines(root)
+        assertEquals("three imported events plus one repair event", 4, lines.size)
+        val events = lines.dropLast(1).map { JSONObject(it) }
+        assertEquals(3, events.size)
+        assertEquals(listOf("shelf-1-100", "shelf-1-100-dup2", "unique-1"), events.map { it.optString("id") })
+        assertEquals(3, events.map { it.optString("id") }.toSet().size)
+        assertEquals(listOf("first", "second", "third"), events.map { it.optString("text") })
+        val repair = JSONObject(lines.last())
+        assertEquals("l0_duplicate_ids_repaired", repair.optString("type"))
+        assertEquals(1, repair.optInt("repaired_count"))
+        assertEquals("shelf-1-100", repair.getJSONArray("sample_ids").optString(0))
+    }
+
+    @Test
+    fun identicalDuplicateLinesAreBothKept() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val line = """{"id":"shelf-2-200","type":"message","who":"commander","text":"same"}"""
+        val repaired = FileManager.replaceL0FromArchive(root, line + "\n" + line)
+
+        assertEquals(1, repaired)
+        val lines = l0Lines(root)
+        assertEquals("two imported lines plus one repair event", 3, lines.size)
+        val events = lines.dropLast(1).map { JSONObject(it) }
+        assertEquals(listOf("shelf-2-200", "shelf-2-200-dup2"), events.map { it.optString("id") })
+        assertEquals(listOf("same", "same"), events.map { it.optString("text") })
+        assertEquals(1, JSONObject(lines.last()).optInt("repaired_count"))
+    }
+
+    @Test
+    fun noDuplicatesNoRepairEvent() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val content = listOf(
+            """{"id":"a","type":"message","text":"one"}""",
+            """{"id":"b","type":"message","text":"two"}"""
+        ).joinToString("\n")
+
+        val repaired = FileManager.replaceL0FromArchive(root, content)
+
+        assertEquals(0, repaired)
+        val lines = l0Lines(root)
+        assertEquals(2, lines.size)
+        assertTrue(lines.none { JSONObject(it).optString("type") == "l0_duplicate_ids_repaired" })
+    }
+
+    @Test
+    fun transferRestoreSucceedsWithDuplicatedJournal() {
+        val source = temporaryFolder.newFolder("source")
+        FileManager.init(source)
+        val journal = listOf(
+            """{"id":"shelf-59457372-1795487343964","type":"message","who":"commander","text":"legacy one"}""",
+            """{"id":"shelf-59457372-1795487343964","type":"message","who":"ruri","text":"legacy two"}""",
+            """{"id":"unique-7","type":"message","who":"commander","text":"fresh"}"""
+        ).joinToString("\n")
+        File(source, "memory/L0_raw.jsonl").writeText(journal + "\n", Charsets.UTF_8)
+        val out = File(source, "backup/exports/duplicated.zip")
+        val exported = TransferManager.exportTo(source, out, "1.6", 7)
+        assertTrue(exported.message, exported.ok)
+
+        val dest = temporaryFolder.newFolder("dest")
+        FileManager.init(dest)
+        val restored = TransferManager.restoreFrom(dest, out)
+
+        assertTrue(restored.message, restored.ok)
+        val lines = l0Lines(dest)
+        val events = lines.filter { JSONObject(it).optString("type") != "l0_duplicate_ids_repaired" }
+            .map { JSONObject(it) }
+        assertEquals(3, events.size)
+        assertEquals(
+            listOf("shelf-59457372-1795487343964", "shelf-59457372-1795487343964-dup2", "unique-7"),
+            events.map { it.optString("id") }
+        )
+        assertEquals(listOf("legacy one", "legacy two", "fresh"), events.map { it.optString("text") })
+        assertTrue("the success message names the repairs",
+            restored.message.contains("исправлено дублирующихся id: 1"))
+    }
+
+    @Test
+    fun rollbackRestoreOfDuplicatedPreRestoreJournalSucceeds() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val preRestore = listOf(
+            """{"id":"shelf-3-300","type":"message","text":"before one"}""",
+            """{"id":"shelf-3-300","type":"message","text":"before two"}"""
+        ).joinToString("\n")
+
+        // The restore path and the rollback path both go through replaceL0FromArchive; the
+        // pre-restore copy is itself a duplicate-containing live journal.
+        assertEquals(1, FileManager.replaceL0FromArchive(root, preRestore))
+        assertEquals(1, FileManager.replaceL0FromArchive(root, preRestore))
+
+        val events = l0Lines(root)
+            .map { JSONObject(it) }
+            .filter { it.optString("type") != "l0_duplicate_ids_repaired" }
+        assertEquals(2, events.size)
+        assertEquals(listOf("shelf-3-300", "shelf-3-300-dup2"), events.map { it.optString("id") })
+    }
+
+    @Test
+    fun failedApplyRollsBackDuplicatedPreRestoreJournal() {
+        val source = temporaryFolder.newFolder("source")
+        FileManager.init(source)
+        File(source, "memory/L0_raw.jsonl").writeText(
+            """{"id":"archive-a","type":"message","text":"archive one"}""" + "\n" +
+                """{"id":"archive-a","type":"message","text":"archive two"}""" + "\n",
+            Charsets.UTF_8
+        )
+        val out = File(source, "backup/exports/base.zip")
+        val exported = TransferManager.exportTo(source, out, "1.6", 7)
+        assertTrue(exported.message, exported.ok)
+
+        // A config with a plaintext key passes staging/checksum validation but FileManager.write
+        // rejects it, so the failure happens after the archived L0 was already installed.
+        val entries = readEntries(out)
+        entries["core/config.json"] = JSONObject()
+            .put("models", JSONArray().put(
+                JSONObject().put("id", "routeway").put("api_key", "plaintext-key")
+            ))
+            .put("current", 0)
+            .toString(2).toByteArray(Charsets.UTF_8)
+        val archive = File(source, "backup/exports/failing.zip")
+        writeArchive(archive, entries)
+
+        val dest = temporaryFolder.newFolder("dest")
+        FileManager.init(dest)
+        File(dest, "memory/L0_raw.jsonl").writeText(
+            """{"id":"shelf-9-900","type":"message","text":"pre one"}""" + "\n" +
+                """{"id":"shelf-9-900","type":"message","text":"pre two"}""" + "\n",
+            Charsets.UTF_8
+        )
+
+        val result = TransferManager.restoreFrom(dest, archive)
+
+        assertFalse(result.message, result.ok)
+        assertTrue("the rollback must report success: ${result.message}",
+            result.message.contains("Состояние до восстановления возвращено"))
+        val events = l0Lines(dest)
+            .map { JSONObject(it) }
+            .filter { it.optString("type") != "l0_duplicate_ids_repaired" }
+        assertEquals(2, events.size)
+        assertEquals(listOf("shelf-9-900", "shelf-9-900-dup2"), events.map { it.optString("id") })
+        assertEquals(listOf("pre one", "pre two"), events.map { it.optString("text") })
+    }
+
+    @Test
+    fun duplicateRepairNeverCollidesWithExistingSuffixId() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val content = listOf(
+            """{"id":"x","type":"message","text":"one"}""",
+            """{"id":"x","type":"message","text":"two"}""",
+            """{"id":"x-dup2","type":"message","text":"taken"}"""
+        ).joinToString("\n")
+
+        val repaired = FileManager.replaceL0FromArchive(root, content)
+
+        assertEquals(1, repaired)
+        val events = l0Lines(root).map { JSONObject(it) }
+            .filter { it.optString("type") != "l0_duplicate_ids_repaired" }
+        assertEquals(listOf("x", "x-dup3", "x-dup2"), events.map { it.optString("id") })
+    }
+
+    @Test
+    fun blankIdsKeepLegacyBehaviourAndMalformedLinesStillFail() {
+        val root = temporaryFolder.newFolder("ruri")
+        FileManager.init(root)
+        val repaired = FileManager.replaceL0FromArchive(
+            root,
+            """{"type":"message","text":"no id"}""" + "\n" +
+                """{"id":"keep","type":"message","text":"ok"}"""
+        )
+        assertEquals(0, repaired)
+        val events = l0Lines(root).map { JSONObject(it) }
+        assertTrue(events[0].optString("id").startsWith("legacy-"))
+        assertEquals("keep", events[1].optString("id"))
+
+        assertThrows(org.json.JSONException::class.java) {
+            FileManager.replaceL0FromArchive(root, "{not json")
+        }
+        assertEquals(2, l0Lines(root).size)
+    }
+
     // ------------------------------------------------------------ helpers
+
+    private fun l0Lines(root: File): List<String> =
+        File(root, "memory/L0_raw.jsonl").readText(Charsets.UTF_8)
+            .lineSequence().filter { it.isNotBlank() }.toList()
 
     private fun collect(root: File): List<Pair<String, File>> {
         val output = ArrayList<Pair<String, File>>()

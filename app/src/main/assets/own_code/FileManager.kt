@@ -615,24 +615,73 @@ object FileManager {
         return event.toString()
     }
 
-    fun replaceL0FromArchive(root: File, content: String) {
+    /**
+     * Replaces the live journal with an archived one, repairing legacy duplicate ids.
+     *
+     * Older builds derived `shelf-…` ids from a counter and a timestamp, so a perfectly valid
+     * journal can contain the same id more than once. The first occurrence keeps its id; each
+     * later occurrence gets a deterministic `-dup<n>` suffix that never collides with an id
+     * already present in the journal. Content is never dropped or merged. Returns the number of
+     * repaired occurrences (0 when every id was already unique).
+     */
+    fun replaceL0FromArchive(root: File, content: String): Int {
+        // Every original id is collected before repairing: a generated suffix must not steal an
+        // id that appears later in the journal ("a", "a", "a-dup2" must not rename "a-dup2").
+        val existingIds = HashSet<String>()
+        content.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+            val id = SecretRedactor.redactEvent(JSONObject(line)).optString("id")
+            if (id.isNotBlank()) existingIds.add(id)
+        }
+
         val normalized = StringBuilder()
-        val ids = HashSet<String>()
+        val usedIds = HashSet<String>()
+        val nextSuffix = HashMap<String, Int>()
+        val sampleIds = ArrayList<String>()
+        var repaired = 0
         content.lineSequence().filter { it.isNotBlank() }.forEach { line ->
             val event = SecretRedactor.redactEvent(JSONObject(line))
             val id = event.optString("id")
-            if (id.isNotBlank()) require(ids.add(id)) { "Archive contains duplicate L0 event id: $id" }
+            if (id.isBlank()) {
+                val legacy = "legacy-" + UUID.randomUUID().toString()
+                event.put("id", legacy)
+                usedIds.add(legacy)
+            } else if (usedIds.add(id)) {
+                // First occurrence keeps the id the journal already had.
+            } else {
+                var n = nextSuffix[id] ?: 2
+                var candidate = id + "-dup" + n
+                while (candidate in usedIds || candidate in existingIds) {
+                    n++
+                    candidate = id + "-dup" + n
+                }
+                nextSuffix[id] = n + 1
+                event.put("id", candidate)
+                usedIds.add(candidate)
+                repaired++
+                if (sampleIds.size < 5 && id !in sampleIds) sampleIds.add(id)
+            }
             val ts = event.optLong("timestamp", event.optLong("ts", 0L))
             event.put("timestamp", ts)
             if (!event.has("ts")) event.put("ts", ts)
-            if (id.isBlank()) event.put("id", "legacy-" + UUID.randomUUID().toString())
             if (!event.has("source")) event.put("source", "legacy")
             if (!event.has("privacy")) event.put("privacy", "local")
             if (!event.has("schema_version")) event.put("schema_version", 1)
             normalized.append(event.toString()).append('\n')
         }
         val target = safe(root, L0_PATH) ?: throw IllegalStateException("Invalid L0 path")
-        synchronized(l0Lock) { atomicWrite(target, normalized.toString()) }
+        synchronized(l0Lock) {
+            atomicWrite(target, normalized.toString())
+            if (repaired > 0) {
+                appendEvent(
+                    root,
+                    JSONObject()
+                        .put("type", "l0_duplicate_ids_repaired")
+                        .put("repaired_count", repaired)
+                        .put("sample_ids", JSONArray(sampleIds))
+                )
+            }
+        }
+        return repaired
     }
 
     fun list(root: File, path: String): String {
