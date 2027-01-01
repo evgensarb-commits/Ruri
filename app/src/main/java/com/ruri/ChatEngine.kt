@@ -1109,6 +1109,17 @@ object ChatEngine {
 
     internal fun executeTool(root: File, action: String, params: JSONObject, origin: String = "chat"): Pair<Boolean, String> {
         return try {
+            // A fact must never be written from autonomous thinking. Facts come from the extractor,
+            // the only writer that verifies evidence against the journal. Enforcing this at the
+            // execution seam covers every autonomous path, not just the diary one, and makes the
+            // old post-hoc check in Thinker unnecessary.
+            if (action == "remember_fact" && origin != "chat") {
+                FileManager.appendEvent(root, JSONObject()
+                    .put("type", "fact_write_refused")
+                    .put("source", "thinker")
+                    .put("text", SecretRedactor.redactText(params.optString("text")).take(240)))
+                return false to "Факт из автономной мысли не записывается: факты пишет программа извлечения по журналу."
+            }
             when (action) {
                 "recall" -> true to SecretRedactor.redactText(
                     MemoryRetriever.search(
