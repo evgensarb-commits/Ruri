@@ -72,7 +72,16 @@ object OutcomeDigest {
             it.optString("type") == "message" && it.optString("who") == "commander"
         }
         val wakeIndex = events.indexOfLast { it.optString("type") == "wake" }
-        val start = if (wakeIndex > commanderIndex) wakeIndex + 1 else commanderIndex + 1
+        // A Commander message after the last reply is an open chat turn: everything from it on
+        // belongs to that turn, even if an autonomous wake was appended in between. Only when
+        // there is no open chat turn (the last reply is not older than the Commander message) may
+        // a later wake start a fresh autonomous turn.
+        val openChatTurn = commanderIndex > replyIndex
+        val start = when {
+            openChatTurn -> commanderIndex + 1
+            wakeIndex > commanderIndex -> wakeIndex + 1
+            else -> commanderIndex + 1
+        }
         val end = if (turnIsOpen) events.size else replyIndex
         return if (end > start) events.subList(start, end) else emptyList()
     }

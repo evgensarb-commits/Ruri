@@ -166,4 +166,26 @@ class PromptToolFixesTest {
             root.deleteRecursively()
         }
     }
+
+    // ---------------------------------------------------------------- P2c
+
+    @Test
+    fun wakeAfterCommanderDoesNotHideTheChatTurnsToolResults() {
+        val root = root("wake-after-commander")
+        try {
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "Прочитай документ"))
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "tool_result").put("action", "read_document").put("ok", true)
+                .put("text", "текст документа"))
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "wake").put("reason", "мысль_по_эмоциям"))
+
+            val result = OutcomeDigest.verifyClaims(root, "прочитала документ")
+
+            assertNull("the open chat turn must include its tool result despite the later wake", result)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }
