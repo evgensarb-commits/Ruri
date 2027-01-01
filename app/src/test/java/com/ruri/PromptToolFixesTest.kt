@@ -218,4 +218,26 @@ class PromptToolFixesTest {
         assertTrue("the last tool result must not be moved after dialogue that followed it: $contents",
             lastToolAt in 0 until dialogue36At)
     }
+
+    // ---------------------------------------------------------------- P3b
+
+    @Test
+    fun proposalFromThinkerKeepsItsOrigin() {
+        val root = root("proposal-origin")
+        try {
+            val field = ChatStyle.appearanceFields().first().first
+            val (ok, _) = ChatEngine.executeTool(
+                root, "propose_appearance",
+                JSONObject().put("field", field).put("value", "длинные волосы")
+                    .put("reason", "проверка происхождения"),
+                origin = "thinker"
+            )
+            assertTrue(ok)
+            val pending = AppearanceChange.pending(root)
+            assertEquals("the proposal keeps its origin", "thinker",
+                pending.getJSONObject(0).optString("origin"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

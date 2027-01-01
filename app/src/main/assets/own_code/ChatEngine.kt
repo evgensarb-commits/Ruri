@@ -1284,7 +1284,7 @@ object ChatEngine {
                         field = params.optString("field"),
                         value = params.optString("value"),
                         reason = params.optString("reason"),
-                        origin = "chat",
+                        origin = origin,
                         sourceIds = sources
                     )
                     true to message
