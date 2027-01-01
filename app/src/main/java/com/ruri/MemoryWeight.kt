@@ -89,20 +89,25 @@ object MemoryWeight {
         now: Long = System.currentTimeMillis()
     ): List<String> {
         if (array.length() < cap) return emptyList()
-        // Rank every entry except the newcomer, weakest first.
+        // Rank every entry except the newcomer, weakest first, but never sacrifice a pinned fact
+        // while any unpinnable candidate is still available: a passing remark must not evict a
+        // promise, a name or a date just because it happens to weigh less today.
         val ranked = (0 until array.length())
             .mapNotNull { array.optJSONObject(it) }
             .filter { it.optString("id") != incomingId }
-            .map { Triple(it.optString("id"), weightOf(it, now), bytesOf(it)) }
+            .map { it to weightOf(it, now) }
             .sortedBy { it.second }
+        val ordered = ranked.filterNot { MemoryPolicy.isPinnable(it.first) } +
+            ranked.filter { MemoryPolicy.isPinnable(it.first) }
 
         val evicted = ArrayList<String>()
         var remaining = array.length()
-        for ((id, weight, bytes) in ranked) {
+        for ((entry, weight) in ordered) {
             if (remaining < cap) break
+            val id = entry.optString("id")
             evicted.add(id)
             remaining--
-            appendEviction(root, store, id, weight, bytes, incomingId, now)
+            appendEviction(root, store, id, weight, bytesOf(entry), incomingId, now)
             removeById(array, id)
         }
         return evicted
