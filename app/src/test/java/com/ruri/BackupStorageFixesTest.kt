@@ -104,8 +104,10 @@ class BackupStorageFixesTest {
         assertTrue("a malformed journal must abort the restore", attempt.isFailure)
         assertEquals("LIVE_FACTS", FileManager.read(root, "memory/L1_facts.json"))
         assertEquals("LIVE_SECRET", File(root, "core/secrets.enc.json").readText(Charsets.UTF_8))
-        assertEquals("no pre-restore snapshot may be created before validation",
-            0, LocalBackupManager.status(root).optInt("count"))
+        val status = LocalBackupManager.status(root)
+        assertEquals("only the source archive may be present: no pre-restore snapshot before validation",
+            1, status.optInt("count"))
+        assertEquals("the single archive must be the one that was restored", name, status.optString("latest_file"))
     }
 
     @Test
