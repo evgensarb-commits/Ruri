@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.content.pm.PackageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -377,7 +378,7 @@ class MainActivity : AppCompatActivity() {
                     target.flush()
                 }
             } catch (e: Exception) {
-                runCatching { contentResolver.delete(uri) }
+                runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
                 return false to "Не удалось записать архив: " + (e.message ?: "ошибка")
             }
             return true to ("Архив сохранён: " + exported.fileCount + " файлов, " +
