@@ -159,10 +159,13 @@ object RawLog {
     /**
      * The newest matching entries.
      *
-     * Reading from offset 0 handed her the OLDEST events in the journal, so "read your journal"
-     * produced a window from two weeks ago and she answered that instead of the current message.
-     * The window is grown backwards only until enough matches are found, so the cost stays
-     * proportional to what was asked for.
+     * `read` caps a single page at 200 matches and always returns the FIRST matches after the
+     * cursor, so asking it for 4000 and taking the tail returned a mid-file slice: the 20th
+     * entry of the first page, not the newest entry in the journal. This pages forward through
+     * the chosen tail window with the byte cursor, keeping only the last [limit] matches, so the
+     * answer is genuinely the tail of the window in chronological order. The window itself is
+     * grown backwards only until enough matches are found, so the cost stays proportional to
+     * what was asked for.
      */
     fun readRecent(
         root: File,
@@ -184,14 +187,54 @@ object RawLog {
             val start = (length - budget).coerceAtLeast(0L)
             // Never begin mid-line: the window must start on a real line boundary.
             val boundary = if (start <= 0L) 0L else lineStartAfter(target, start)
-            result = read(
-                root, afterOffset = boundary, limit = 4000,
-                types = types, fromTs = fromTs, toTs = toTs
-            ).first
+            result = newestInWindow(
+                root = root,
+                boundary = boundary,
+                length = length,
+                limit = bounded,
+                types = types,
+                fromTs = fromTs,
+                toTs = toTs
+            )
             if (result.size >= bounded || boundary == 0L || budget >= length) break
             budget *= 4
         }
-        return result.takeLast(bounded)
+        return result
+    }
+
+    /**
+     * Scans [boundary, length) forward with the byte cursor and keeps only the trailing [limit]
+     * matches. Each [read] page advances past at least one line, so the loop terminates even on
+     * a torn final line; reaching the window end is what makes the retained matches "newest".
+     */
+    private fun newestInWindow(
+        root: File,
+        boundary: Long,
+        length: Long,
+        limit: Int,
+        types: Set<String>,
+        fromTs: Long,
+        toTs: Long
+    ): List<Entry> {
+        val tail = ArrayDeque<Entry>()
+        var cursor = boundary
+        while (cursor < length) {
+            val (page, next) = read(
+                root = root,
+                afterOffset = cursor,
+                limit = 200,
+                types = types,
+                fromTs = fromTs,
+                toTs = toTs
+            )
+            for (entry in page) {
+                if (tail.size == limit) tail.removeFirst()
+                tail.addLast(entry)
+            }
+            if (next <= cursor) break
+            cursor = next
+        }
+        return tail.toList()
     }
 
     /** First line start at or after [from]. */

@@ -22,7 +22,12 @@ class LocalBackupManagerTest {
         assertTrue(verified.error, verified.valid)
         assertTrue(verified.files.containsKey("memory/L1_facts.json"))
         assertFalse(verified.files.containsKey("core/secrets.enc.json"))
-        assertFalse(verified.files.values.any { it.toString(Charsets.UTF_8).contains("DO_NOT_BACK_UP") })
+        // Verification now reports sizes, not bytes, so the encrypted file must also be absent
+        // from the archive itself.
+        java.util.zip.ZipFile(archive).use { zip ->
+            assertNull(zip.getEntry("core/secrets.enc.json"))
+            assertFalse(java.util.Collections.list(zip.entries()).any { it.name.startsWith("backup/") })
+        }
     }
 
     @Test
