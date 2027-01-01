@@ -30,6 +30,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 
+/** Canonical path of the encrypted provider-key store. Never readable through the bridge. */
+internal const val SECRETS_RELATIVE_PATH = "core/secrets.enc.json"
+
+/**
+ * True when [path] resolves to the encrypted key store, however it is spelled.
+ *
+ * The page may ask for `core//secrets.enc.json`, `core/./secrets.enc.json` or
+ * `memory/../core/secrets.enc.json`; comparing canonical paths is the only guard that closes
+ * every alias at once.
+ */
+internal fun isSecretsPath(root: File, path: String): Boolean =
+    FileManager.canonicalRelative(root, path.replace('\\', '/')) == SECRETS_RELATIVE_PATH
+
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
     private val chatExecutor = Executors.newSingleThreadExecutor()
@@ -875,7 +888,6 @@ class MainActivity : AppCompatActivity() {
         fun paidModelId(): String = Route.paidModelId(filesDir)
 
         /** Model id used on routerai.ru (third provider option). */
-        @JavascriptInterface
         fun routeraiModelId(): String = Route.routerAiModelId(filesDir)
 
         @JavascriptInterface
@@ -921,7 +933,6 @@ class MainActivity : AppCompatActivity() {
             .toString()
 
         /** closerouter.dev model id and key, same slot scheme as routerai. */
-        @JavascriptInterface
         fun closeRouterModelId(): String = Route.closeRouterModelId(filesDir)
 
         @JavascriptInterface
@@ -1010,30 +1021,34 @@ class MainActivity : AppCompatActivity() {
             return "OK"
         }
 
-        @JavascriptInterface
         fun hasPostNotificationsPermission(): Boolean = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-        @JavascriptInterface
         fun requestPostNotificationsPermission(): String {
             return try { requestNotificationPermission(); "OK" }
             catch (e: Exception) { "ERROR: " + (e.message ?: "permission request failed") }
         }
 
+        /**
+         * Reads a data file for the page.
+         *
+         * The path is resolved to a canonical relative path first, so every alias hits the same
+         * guards as the plain spelling. The encrypted key store is never returned.
+         */
         @JavascriptInterface
-        fun read(path: String): String = when (path.replace('\\', '/').trimStart('/')) {
-            "core/config.json" -> readPublicRuntimeConfig()
-            "core/secrets.enc.json" -> ""
-            else -> FileManager.read(filesDir, path)
+        fun read(path: String): String {
+            val relative = FileManager.canonicalRelative(filesDir, path.replace('\\', '/'))
+                ?: return ""
+            if (isSecretsPath(filesDir, path)) return ""
+            return when (relative) {
+                "core/config.json" -> readPublicRuntimeConfig()
+                else -> FileManager.read(filesDir, relative)
+            }
         }
 
         @JavascriptInterface
         fun readLastEvents(filter: String, limit: Int): String =
             FileManager.readLastEvents(filesDir, filter, limit).toString()
-
-        @JavascriptInterface
-        fun readLastLines(path: String, limit: Int): String =
-            JSONArray(FileManager.readLastLines(filesDir, path, maxLines = limit.coerceIn(1, 1000))).toString()
 
         @JavascriptInterface
         fun readMemoryLayer(layer: String): String = when (layer) {
@@ -1156,13 +1171,11 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "onboarding update failed") }
         }
 
-        @JavascriptInterface
         fun readPublicRuntimeConfig(): String {
             return try { SecretStore.readPublicRuntimeConfig(filesDir) }
             catch (e: Exception) { android.util.Log.e("Ruri", "Cannot read public runtime config", e); "{}" }
         }
 
-        @JavascriptInterface
         fun saveRuntimeConfig(content: String): String {
             return try { SecretStore.saveRuntimeConfig(filesDir, content); "OK" }
             catch (e: Exception) { "ERROR: " + (e.message ?: "config save failed") }
@@ -1189,13 +1202,10 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "event append failed") }
         }
 
-        @JavascriptInterface
         fun list(path: String): String = FileManager.list(filesDir, path)
 
-        @JavascriptInterface
         fun exists(path: String): Boolean = FileManager.exists(filesDir, path)
 
-        @JavascriptInterface
         fun markCommanderSeen(): String {
             return try {
                 val latestReply = FileManager.readLastLines(
@@ -1209,7 +1219,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "receipt update failed") }
         }
 
-        @JavascriptInterface
         fun openNotificationAccessSettings(): String {
             return try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -1217,7 +1226,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "settings unavailable") }
         }
 
-        @JavascriptInterface
         fun hasUsageAccess(): Boolean = UsageAccessSensor.hasAccess(this@MainActivity)
 
         /** True when Android is allowed to keep her background work alive. */
@@ -1245,7 +1253,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        @JavascriptInterface
         fun openUsageAccessSettings(): String {
             return try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -1253,7 +1260,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "usage access settings unavailable") }
         }
 
-        @JavascriptInterface
         fun openUrl(url: String): String {
             return try {
                 val uri = Uri.parse(url)
