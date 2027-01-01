@@ -85,4 +85,31 @@ class PromptToolFixesTest {
             root.deleteRecursively()
         }
     }
+
+    // ---------------------------------------------------------------- P2a
+
+    @Test
+    fun invalidActionReasonNamesAnExtraKey() {
+        val action = JSONObject()
+            .put("action", "set_task")
+            .put("text", "Позвонить маме")
+            .put("bogus_key", 1)
+        val reason = ChatEngine.invalidActionReason(action)
+        assertTrue("the offending key must be named: $reason", reason.contains("bogus_key"))
+        assertTrue("and it must say they are extra: $reason", reason.contains("лишние"))
+    }
+
+    @Test
+    fun invalidActionReasonNamesTheBadParameter() {
+        val action = JSONObject().put("action", "set_task").put("text", "ab")
+        val reason = ChatEngine.invalidActionReason(action)
+        assertTrue("the text parameter must be named: $reason", reason.contains("text"))
+        assertTrue("and described as a parameter problem: $reason", reason.contains("параметр"))
+    }
+
+    @Test
+    fun invalidActionReasonNamesAnUnknownAction() {
+        val reason = ChatEngine.invalidActionReason(JSONObject().put("action", "frobnicate"))
+        assertTrue("the unknown action must be named: $reason", reason.contains("frobnicate"))
+    }
 }
