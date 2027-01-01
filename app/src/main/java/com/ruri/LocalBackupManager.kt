@@ -18,6 +18,11 @@ import java.util.zip.ZipOutputStream
 /**
  * Local, self-verifying snapshots of Ruri's durable data.
  * API credentials are deliberately excluded; they remain in Android Keystore-backed storage.
+ *
+ * Snapshots are streamed: each file is hashed and copied into the archive in one pass, so a
+ * large journal costs disk space and time but never a whole-dataset ByteArray. The per-file
+ * size cap is gone; only a total cap remains, because a single 33 MiB journal must not stop
+ * every backup.
  */
 object LocalBackupManager {
     private const val BACKUP_DIR = "backup/automatic"
@@ -25,7 +30,8 @@ object LocalBackupManager {
     private const val MAX_BACKUPS = 14
     private const val MAX_ENTRIES = 5000
     private const val MAX_ENTRY_BYTES = 32L * 1024L * 1024L
-    private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
+    private const val MAX_TOTAL_BYTES = 512L * 1024L * 1024L
+    private const val BUFFER_BYTES = 64 * 1024
     private const val DAY_MS = 24L * 60L * 60L * 1000L
     private val lock = Any()
     private val allowedRoots = listOf("core/", "memory/", "shelf/", "research/", "skills/", "proposals/")
@@ -101,27 +107,9 @@ object LocalBackupManager {
     private fun createSnapshotLocked(root: File, now: Long): File {
         val directory = File(root, BACKUP_DIR)
         if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("Cannot create backup directory")
-        val captured = linkedMapOf<String, ByteArray>()
-        allowedRoots.forEach { relative ->
-            val base = File(root, relative)
-            if (base.exists()) collectFiles(root, base, captured)
-        }
-        require(captured.size <= MAX_ENTRIES) { "Too many files for a backup" }
-        val total = captured.values.sumOf { it.size.toLong() }
-        require(total <= MAX_TOTAL_BYTES) { "Backup exceeds size limit" }
-
         val manifestEntries = JSONObject()
-        captured.toSortedMap().forEach { (path, bytes) ->
-            manifestEntries.put(path, JSONObject().put("sha256", sha256(bytes)).put("size", bytes.size))
-        }
-        val manifest = JSONObject()
-            .put("schema_version", 1)
-            .put("created_at", now)
-            .put("file_count", captured.size)
-            .put("total_bytes", total)
-            .put("files", manifestEntries)
-            .toString(2)
-
+        var fileCount = 0
+        var total = 0L
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }.format(Date(now))
@@ -129,11 +117,31 @@ object LocalBackupManager {
         val temp = File(directory, target.name + ".tmp")
         try {
             ZipOutputStream(FileOutputStream(temp)).use { zip ->
-                captured.toSortedMap().forEach { (path, bytes) ->
-                    zip.putNextEntry(ZipEntry(path))
-                    zip.write(bytes)
-                    zip.closeEntry()
+                // One pass: hash and copy each file straight into the zip. The manifest is written
+                // last, so it carries the exact hashes and sizes of the bytes actually archived.
+                forEachSnapshotFile(root) { file, relative ->
+                    fileCount++
+                    require(fileCount <= MAX_ENTRIES) { "Too many files for a backup" }
+                    if (relative == "core/config.json") {
+                        // Small and secret-free by construction: the transformed bytes are stored.
+                        val bytes = SecretStore.configForBackup(file.readText(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
+                        total += bytes.size.toLong()
+                        require(total <= MAX_TOTAL_BYTES) { "Backup exceeds size limit" }
+                        zip.putNextEntry(ZipEntry(relative))
+                        zip.write(bytes)
+                        zip.closeEntry()
+                        manifestEntries.put(relative, JSONObject().put("sha256", sha256(bytes)).put("size", bytes.size))
+                    } else {
+                        total += writeStreamedEntry(zip, file, relative, MAX_TOTAL_BYTES - total, manifestEntries)
+                    }
                 }
+                val manifest = JSONObject()
+                    .put("schema_version", 1)
+                    .put("created_at", now)
+                    .put("file_count", fileCount)
+                    .put("total_bytes", total)
+                    .put("files", manifestEntries)
+                    .toString(2)
                 zip.putNextEntry(ZipEntry(MANIFEST))
                 zip.write(manifest.toByteArray(Charsets.UTF_8))
                 zip.closeEntry()
@@ -146,6 +154,36 @@ object LocalBackupManager {
         }
         prune(directory)
         return target
+    }
+
+    /** Streams one live file into the zip while hashing it; returns the number of bytes copied. */
+    private fun writeStreamedEntry(
+        zip: ZipOutputStream,
+        file: File,
+        relative: String,
+        maxBytes: Long,
+        manifestEntries: JSONObject
+    ): Long {
+        val digest = MessageDigest.getInstance("SHA-256")
+        var size = 0L
+        zip.putNextEntry(ZipEntry(relative))
+        try {
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(BUFFER_BYTES)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    size += count.toLong()
+                    require(size <= maxBytes) { "Backup exceeds size limit" }
+                    digest.update(buffer, 0, count)
+                    zip.write(buffer, 0, count)
+                }
+            }
+        } finally {
+            zip.closeEntry()
+        }
+        manifestEntries.put(relative, JSONObject().put("sha256", digestHex(digest.digest())).put("size", size))
+        return size
     }
 
     private fun removeFilesNotInSnapshot(root: File, file: File, included: Set<String>) {
@@ -163,23 +201,27 @@ object LocalBackupManager {
         }
     }
 
-    private fun collectFiles(root: File, file: File, output: MutableMap<String, ByteArray>) {
+    /** Walks the six durable roots in stable order, skipping temporary and forbidden files. */
+    private fun forEachSnapshotFile(root: File, action: (File, String) -> Unit) {
+        val canonicalRoot = root.canonicalFile
+        allowedRoots.forEach { relative ->
+            val base = File(canonicalRoot, relative)
+            if (base.exists()) collectFiles(canonicalRoot, base, action)
+        }
+    }
+
+    private fun collectFiles(root: File, file: File, action: (File, String) -> Unit) {
         if (file.isDirectory) {
-            file.listFiles()?.sortedBy { it.name }?.forEach { collectFiles(root, it, output) }
+            file.listFiles()?.sortedBy { it.name }?.forEach { collectFiles(root, it, action) }
             return
         }
         if (!file.isFile || file.name.endsWith(".tmp") || file.name.contains(".tmp-")) return
         val canonical = file.canonicalFile
-        require(canonical.toPath().startsWith(root.canonicalFile.toPath())) { "Backup path escaped app storage" }
+        require(canonical.toPath().startsWith(root.toPath())) { "Backup path escaped app storage" }
         val relative = root.toPath().relativize(canonical.toPath()).toString().replace(File.separatorChar, '/')
         if (!allowedRoots.any { relative.startsWith(it) }) return
         if (relative == "core/secrets.enc.json" || relative.startsWith("backup/")) return
-        require(file.length() <= MAX_ENTRY_BYTES) { "Backup file too large: $relative" }
-        val bytes = when (relative) {
-            "core/config.json" -> SecretStore.configForBackup(file.readText(Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-            else -> file.readBytes()
-        }
-        output[relative] = bytes
+        action(file, relative)
     }
 
     private fun readAndVerify(file: File): Verification {
@@ -247,8 +289,9 @@ object LocalBackupManager {
         return out.toByteArray()
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun sha256(bytes: ByteArray): String = digestHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+
+    private fun digestHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
     private fun prune(directory: File) {
         val archives = directory.listFiles()?.filter { it.isFile && it.name.endsWith(".zip") }
