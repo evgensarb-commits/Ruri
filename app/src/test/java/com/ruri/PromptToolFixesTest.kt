@@ -112,4 +112,58 @@ class PromptToolFixesTest {
         val reason = ChatEngine.invalidActionReason(JSONObject().put("action", "frobnicate"))
         assertTrue("the unknown action must be named: $reason", reason.contains("frobnicate"))
     }
+
+    // ---------------------------------------------------------------- P2b
+
+    @Test
+    fun honestSearchFailureReportIsNotAMismatch() {
+        val root = root("honest-search")
+        try {
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "Найди свежие новости"))
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "tool_result").put("action", "web_search").put("ok", false)
+                .put("text", "Поиск не сработал: HTTP 503"))
+
+            val result = OutcomeDigest.verifyClaims(root,
+                "Я поискала в интернете, но web_search вернул ошибку, ничего не нашла")
+
+            assertNull("an honest failure report must not be flagged", result)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun honestReadFailureReportIsNotAMismatch() {
+        val root = root("honest-read")
+        try {
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "Прочитай документ"))
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "tool_result").put("action", "read_document").put("ok", false)
+                .put("text", "Не удалось открыть файл"))
+
+            val result = OutcomeDigest.verifyClaims(root,
+                "Я прочитала документ, но read_document не сработал, не удалось прочитать")
+
+            assertNull("an honest read failure must not be flagged", result)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aSearchClaimWithoutTheToolIsStillFlagged() {
+        val root = root("false-search")
+        try {
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "message").put("who", "commander").put("text", "Что нового?"))
+            // No web_search result in this turn, and the reply claims success (no failure phrase).
+            val result = OutcomeDigest.verifyClaims(root, "Я поискала в интернете и нашла статью.")
+            assertNotNull("an unsupported success claim must still be flagged", result)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

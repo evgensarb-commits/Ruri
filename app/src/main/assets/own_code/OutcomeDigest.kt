@@ -127,12 +127,56 @@ object OutcomeDigest {
     }
 
     /**
+     * Does the reply itself report that this [category] failed?
+     *
+     * The claim regexes match past-tense verbs ("поискала", "прочитала") even when the sentence is
+     * an honest failure report ("поискала, но web_search вернул ошибку, ничего не нашла"). Such a
+     * report is exactly what we want, so its claim must not be flagged. This is a deliberately
+     * conservative phrase heuristic: only the category whose marker appears is suppressed, and all
+     * other categories are still checked.
+     *
+     * Limitation (accepted on purpose): a generic marker such as "не удалось" can refer to a
+     * different step than the claimed one, and would then suppress that category too. False
+     * accusations are worse than a missed nudge, so this errs toward silence. To keep a genuine
+     * finding from being silenced by a later, unrelated failure ("поискала и нашла, но открыть не
+     * удалось"), a search claim that also states a positive find is not suppressed.
+     */
+    internal fun failureMentioned(lower: String, category: String): Boolean {
+        val markers = when (category) {
+            "search" -> listOf(
+                "не нашла", "ничего не нашла", "не удалось", "не сработал", "вернул ошибку", "ошибка"
+            )
+            "read" -> listOf(
+                "не прочитала", "не удалось прочитать", "не сработал", "вернул ошибку", "не открылся"
+            )
+            "vision" -> listOf(
+                "не увидела", "не удалось посмотреть", "не сработал", "не получилось"
+            )
+            else -> emptyList()
+        }
+        if (markers.none { lower.contains(it) }) return false
+        if (category == "search" && foundSomething(lower)) return false
+        return true
+    }
+
+    /** A positive find ("поискала и нашла"), ignoring its negated form "не нашла". */
+    private fun foundSomething(lower: String): Boolean {
+        val withoutNegated = lower
+            .replace("ничего не нашла", "")
+            .replace("не нашла", "")
+            .replace("ничего не нашёл", "")
+            .replace("не нашёл", "")
+        return Regex("наш(ла|ёл|ел)").containsMatchIn(withoutNegated)
+    }
+
+    /**
      * Compares a capability claim with what the journal shows actually happened in this turn.
      *
      * `read_url`, `read_document`, `look_at_image` and `web_search` are live tools, so a claim of
      * searching, reading or looking is a mismatch only when the corresponding `tool_result`
      * inside the current turn did not succeed. A successful search is an honest basis for
-     * reporting findings; a failed or absent one is not.
+     * reporting findings; a failed or absent one is not — unless the reply itself says the step
+     * failed (see [failureMentioned]), in which case it is an honest report, not a lie.
      */
     fun verifyClaims(root: File, reply: String): JSONObject? {
         val lower = reply.lowercase()
@@ -151,13 +195,14 @@ object OutcomeDigest {
             .toSet()
 
         val mismatches = mutableListOf<String>()
-        if (claimsSearch && "web_search" !in successful) {
+        if (claimsSearch && "web_search" !in successful && !failureMentioned(lower, "search")) {
             mismatches += "Ответ утверждал, что поиск выполнен, но в этом ходе web_search не вернул результатов. Рассказывай о находках только после успешного поиска и не выдумывай их."
         }
-        if (claimsRead && "read_document" !in successful && "read_url" !in successful) {
+        if (claimsRead && "read_document" !in successful && "read_url" !in successful &&
+            !failureMentioned(lower, "read")) {
             mismatches += "Ответ утверждал, что документ или страница прочитаны, но в этом ходе ни один инструмент чтения не вернул текст. Читай только то, что реально пришло от read_document или read_url, и не описывай содержимое, которого не получала."
         }
-        if (claimsVision && "look_at_image" !in successful) {
+        if (claimsVision && "look_at_image" !in successful && !failureMentioned(lower, "vision")) {
             mismatches += "Ответ утверждал, что изображение просмотрено, но в этом ходе look_at_image не вернул описание. Не описывай изображение, которого не видела."
         }
         if (mismatches.isEmpty()) return null
