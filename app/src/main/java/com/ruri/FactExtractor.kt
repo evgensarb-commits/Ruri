@@ -41,25 +41,20 @@ object FactExtractor {
 
         val pending = readOrInitializePending(root, state)
         val scanOffset = pending.optLong("scan_offset", 0L).coerceAtLeast(0L)
-        val batch = FileManager.readL0Batch(root, scanOffset)
-        val transcript = pending.optJSONArray("transcript_messages") ?: JSONArray()
-        val commanderMessages = pending.optJSONArray("commander_messages") ?: JSONArray()
-
-        for (event in batch.events) {
-            if (event.optString("type") != "message" || event.optString("text").isBlank()) continue
-            if (event.optString("id").isBlank()) continue
-            transcript.put(JSONObject(event.toString()))
-            if (event.optString("who") == "commander") commanderMessages.put(JSONObject(event.toString()))
-        }
-        trimTail(transcript, MAX_WINDOW_MESSAGES)
-        trimTail(commanderMessages, MAX_WINDOW_MESSAGES)
+        // Page the journal instead of swallowing a whole L0 batch. Only the messages that fit in
+        // the durable window are consumed, and the cursor advances only past them. A batch larger
+        // than MAX_WINDOW_MESSAGES used to be trimmed to its last 32 messages while the offset
+        // still jumped to the batch end, so every earlier message was never extracted at all.
+        val window = scanMessageWindow(root, pending, scanOffset)
+        val transcript = window.transcript
+        val commanderMessages = window.commanderMessages
 
         pending.put("initialized", true)
-        pending.put("scan_offset", batch.nextOffset)
+        pending.put("scan_offset", window.nextScanOffset)
         pending.put("transcript_messages", transcript)
         pending.put("commander_messages", commanderMessages)
         pending.put("last_scan_at", now)
-        pending.put("l0_backlog", batch.hasMore)
+        pending.put("l0_backlog", window.hasMore)
         FileManager.write(root, PENDING_PATH, pending.toString(2))
 
         val commanderIds = (0 until commanderMessages.length()).mapNotNull { index ->
@@ -72,7 +67,7 @@ object FactExtractor {
 
         val latestCommander = commanderMessages.optJSONObject(commanderMessages.length() - 1)
             ?: return 0
-        val batchId = "facts:${pending.optLong("start_offset", 0L)}:${batch.nextOffset}:${latestCommander.optString("id")}"
+        val batchId = "facts:${pending.optLong("start_offset", 0L)}:${window.nextScanOffset}:${latestCommander.optString("id")}"
 
         val factsRaw = FileManager.read(root, FACTS_PATH)
         val factsFile = try {
@@ -93,7 +88,7 @@ object FactExtractor {
 
         // L1 may have committed just before process death. Finish the matching cursor checkpoint.
         if (factsFile.optString("last_extraction_batch_id") == batchId) {
-            finishSuccessfulBatch(root, state, pending, latestCommander, batch.nextOffset, batchId, "", now)
+            finishSuccessfulBatch(root, state, pending, latestCommander, window.nextScanOffset, batchId, "", now)
             return 0
         }
 
@@ -172,7 +167,7 @@ object FactExtractor {
         factsFile.put("updated_at", now)
         FileManager.write(root, FACTS_PATH, factsFile.toString(2))
 
-        finishSuccessfulBatch(root, state, pending, latestCommander, batch.nextOffset, batchId, usedModel, now)
+        finishSuccessfulBatch(root, state, pending, latestCommander, window.nextScanOffset, batchId, usedModel, now)
         FileManager.appendEvent(
             root,
             JSONObject()
@@ -504,6 +499,49 @@ object FactExtractor {
 
     private fun trimTail(array: JSONArray, limit: Int) {
         while (array.length() > limit) array.remove(0)
+    }
+
+    /** The durable message window produced by one scan of the journal. */
+    internal data class WindowScan(
+        val transcript: JSONArray,
+        val commanderMessages: JSONArray,
+        val nextScanOffset: Long,
+        val hasMore: Boolean
+    )
+
+    /**
+     * Reads at most one durable window of messages from L0 starting at [scanOffset].
+     *
+     * The cursor advances only past events that were actually consumed. When the window fills, the
+     * rest of the batch is left for the next run instead of being skipped, which is what keeps a
+     * large batch from losing every message before the last [MAX_WINDOW_MESSAGES].
+     */
+    internal fun scanMessageWindow(root: File, pending: JSONObject, scanOffset: Long): WindowScan {
+        val batch = FileManager.readL0Batch(root, scanOffset)
+        val transcript = pending.optJSONArray("transcript_messages") ?: JSONArray()
+        val commander = pending.optJSONArray("commander_messages") ?: JSONArray()
+        var nextOffset = scanOffset
+        for (event in batch.events) {
+            val isMessage = event.optString("type") == "message" &&
+                event.optString("text").isNotBlank() &&
+                event.optString("id").isNotBlank()
+            // A full window means stop *before* this message: it is not consumed, so it is retried.
+            if (isMessage && transcript.length() >= MAX_WINDOW_MESSAGES) break
+            if (isMessage) {
+                transcript.put(JSONObject(event.toString()))
+                if (event.optString("who") == "commander") commander.put(JSONObject(event.toString()))
+            }
+            val end = batch.eventEndOffsets[event.optString("id")]
+            if (end != null) nextOffset = end
+        }
+        trimTail(transcript, MAX_WINDOW_MESSAGES)
+        trimTail(commander, MAX_WINDOW_MESSAGES)
+        return WindowScan(
+            transcript = transcript,
+            commanderMessages = commander,
+            nextScanOffset = nextOffset,
+            hasMore = batch.hasMore || nextOffset < batch.nextOffset
+        )
     }
 
     private fun preserveCorrupt(root: File, path: String, raw: String) {
