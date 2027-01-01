@@ -1543,9 +1543,18 @@ object ChatEngine {
         // The recent exchange is the point of this function and used to be thrown away: only the
         // very last Commander message survived, so after any tool call she answered it as if it had
         // arrived alone — no topic, no previous question, no reply of her own to continue.
+        //
+        // Selection is by count, but emission is by ORIGINAL position: taking the last tool results
+        // and appending them after the dialogue put an old result below a newer question, so the
+        // tail read as if the result answered the wrong message. Keep every result of a long tool
+        // chain (up to the same 8-hop ceiling the loop uses) in its natural place instead.
+        val keepDialogue = dialogue.takeLast(keepTurns.coerceAtLeast(2)).toHashSet()
+        val keepTools = toolResults.takeLast(MAX_TOOL_HOPS).toHashSet()
         extraSystem.forEach { out.put(it) }
-        dialogue.takeLast(keepTurns.coerceAtLeast(2)).forEach { out.put(it) }
-        toolResults.takeLast(6).forEach { out.put(it) }
+        for (i in 1 until messages.length()) {
+            val m = messages.optJSONObject(i) ?: continue
+            if (m in keepDialogue || m in keepTools) out.put(m)
+        }
         return out
     }
 

@@ -3913,7 +3913,9 @@ class JournalReadScopeTest {
         // The recent exchange must survive; keeping only the last message is the defect.
         assertTrue("the dialogue must be collected",
             fn.contains("dialogue.takeLast(keepTurns"))
-        assertTrue(fn.contains("toolResults.takeLast(6)"))
+        // Tool results are kept up to the same hop ceiling the loop uses, then emitted in their
+        // original position rather than appended after later dialogue.
+        assertTrue(fn.contains("toolResults.takeLast(MAX_TOOL_HOPS)"))
     }
 }
 

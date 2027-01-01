@@ -188,4 +188,34 @@ class PromptToolFixesTest {
             root.deleteRecursively()
         }
     }
+
+    // ---------------------------------------------------------------- P3a
+
+    @Test
+    fun leanFollowupKeepsAllToolResultsInOriginalOrder() {
+        val messages = JSONArray().put(JSONObject().put("role", "system").put("content", "СИСТЕМА"))
+        // 40 dialogue turns; 7 tool results interleaved early and one after dialogue 35, so later
+        // dialogue originally followed the last tool result.
+        for (i in 0 until 40) {
+            messages.put(JSONObject().put("role", "user").put("content", "диалог $i"))
+            if (i < 7) messages.put(JSONObject().put("role", "user")
+                .put("content", "РЕЗУЛЬТАТ ИНСТРУМЕНТА tool$i:\nok"))
+            if (i == 35) messages.put(JSONObject().put("role", "user")
+                .put("content", "РЕЗУЛЬТАТ ИНСТРУМЕНТА tool7:\nok"))
+        }
+
+        val lean = ChatEngine.leanFollowup(messages)
+        val contents = (0 until lean.length()).map { lean.getJSONObject(it).optString("content") }
+
+        assertEquals("exactly the last 30 dialogue turns survive", 30,
+            contents.count { it.startsWith("диалог ") })
+        val tools = contents.filter { it.startsWith("РЕЗУЛЬТАТ ИНСТРУМЕНТА") }
+        assertEquals("all eight tool results are kept", 8, tools.size)
+        val order = tools.map { Regex("tool(\\d)").find(it)!!.groupValues[1].toInt() }
+        assertEquals("tool results keep their original relative order", (0..7).toList(), order)
+        val lastToolAt = contents.indexOfFirst { it.contains("tool7") }
+        val dialogue36At = contents.indexOfFirst { it.startsWith("диалог 36") }
+        assertTrue("the last tool result must not be moved after dialogue that followed it: $contents",
+            lastToolAt in 0 until dialogue36At)
+    }
 }
