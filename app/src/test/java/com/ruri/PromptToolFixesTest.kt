@@ -240,4 +240,13 @@ class PromptToolFixesTest {
             root.deleteRecursively()
         }
     }
+
+    // ---------------------------------------------------------------- P3c
+
+    @Test
+    fun theRecallPromptDoesNotPromiseAnUntrueCount() {
+        val section = ChatStyle.memorySelfServiceSection()
+        assertFalse("the prompt must not claim 'до трёх' while up to 20 are inserted",
+            section.contains("трёх"))
+    }
 }
