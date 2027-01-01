@@ -472,14 +472,13 @@ input:focus,select:focus,textarea:focus{border-color:rgba(167,139,250,.6);box-sh
       </div>
 
       <div class="card">
-        <span class="card-label">Данные</span>
-        <p class="hint">Экспорт собирает память в один файл и предлагает сохранить его. Импорт заменяет память содержимым архива.</p>
+        <span class="card-label">СОХРАНЕНИЕ И ПЕРЕНОС</span>
+        <p class="hint">«Сохранить всё» собирает один файл <b>ruri_full_backup_&lt;yyyyMMdd_HHmmss&gt;.zip</b> со всей памятью, документами, настройками и всеми API-ключами <b>ОТКРЫТЫМ ТЕКСТОМ</b> внутри архива. Такой файл нельзя хранить в облаке/почте/мессенджерах — только офлайн.</p>
         <div class="row-actions">
-          <button class="btn ghost" id="exportBtn" type="button">Экспорт памяти</button>
-          <button class="btn ghost" id="importBtn" type="button">Импорт памяти</button>
+          <button class="btn ghost" id="transferExportBtn" type="button">Сохранить всё</button>
+          <button class="btn ghost" id="transferImportBtn" type="button">Восстановить из файла</button>
         </div>
         <div class="inline-status" id="dataStatus"></div>
-        <input id="importFile" type="file" accept=".json,application/json" hidden>
       </div>
 
       <div class="footnote">Всё хранится только на этом телефоне.</div>
@@ -2156,55 +2155,97 @@ function toggleDiagLog(){
 }
 
 /* ======================================================================
-   НАСТРОЙКИ: данные
+   НАСТРОЙКИ: сохранение и перенос
    ====================================================================== */
-function layerText(layer, fallback){
-  var value = call('readMemoryLayer', [layer], fallback);
-  if(isErr(value)) return fallback;
-  return String(value === null || value === undefined ? fallback : value);
-}
+/* One pending archive summary, filled by window.onTransferInspected. Nothing is restored until
+   the Commander confirms the date, the file count and the key slots. */
+var transferState = { pending: null, restoring: false };
 
-function exportData(){
+function exportTransfer(){
+  if(!hasBridge()){ setStatus('dataStatus', 'мост Ruri недоступен', 'bad'); return; }
   setStatus('dataStatus', 'Собираю архив…', '');
-  var parts = {};
-  var l0 = parseJson(layerText('L0', '[]'), []);
-  var lines = [];
-  if(isArray(l0)){
-    for(var i = 0; i < l0.length; i++){
-      try{ lines.push(JSON.stringify(l0[i])); }catch(e){}
-    }
+  var started = call('exportTransfer', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(started)){
+    var reason = errText(started);
+    setStatus('dataStatus', 'Сохранение не начато: ' + reason, 'bad');
+    pushError({ message: reason, explanation: 'Архив переноса не создан.', retryable: false });
+    renderChat(false, true);
+    return;
   }
-  parts['memory/L0_raw.jsonl'] = lines.join('\n');
-  parts['memory/L1_facts.json'] = layerText('L1', '{}');
-  parts['memory/L2_diary.json'] = layerText('L2', '{}');
-  parts['memory/L3_summary.json'] = layerText('L3', '{}');
-  parts['memory/L4_state.json'] = layerText('L4', '{}');
-  var character = readText('core/character.json');
-  if(character) parts['core/character.json'] = character;
-
-  var result = call('exportArchive', [JSON.stringify(parts)], 'ERROR: мост Ruri недоступен');
-  if(isErr(result)){ setStatus('dataStatus', 'Экспорт не удался: ' + errText(result), 'bad'); return; }
-  setStatus('dataStatus', 'Архив собран. Выбери, куда его сохранить.', 'good');
+  setStatus('dataStatus', 'Выбери, куда сохранить файл архива.', '');
 }
 
-function importData(file){
-  if(!file) return;
-  var reader = new FileReader();
-  reader.onload = function(event){
-    var text = String((event && event.target && event.target.result) || '');
-    var parsed = parseJson(text, null);
-    if(!parsed || typeof parsed !== 'object'){
-      setStatus('dataStatus', 'Файл не похож на архив памяти.', 'bad');
-      return;
+function pickTransferToRestore(){
+  if(!hasBridge()){ setStatus('dataStatus', 'мост Ruri недоступен', 'bad'); return; }
+  transferState.pending = null;
+  transferState.restoring = false;
+  setStatus('dataStatus', 'Выбери файл архива…', '');
+  var started = call('pickTransferToRestore', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(started)){
+    var reason = errText(started);
+    setStatus('dataStatus', 'Выбор файла не начат: ' + reason, 'bad');
+    pushError({ message: reason, explanation: 'Архив не выбран.', retryable: false });
+    renderChat(false, true);
+  }
+}
+
+function confirmRestoreTransfer(){
+  var info = transferState.pending;
+  if(!info || typeof info !== 'object'){
+    setStatus('dataStatus', 'Сначала выбери файл архива.', 'bad');
+    return;
+  }
+  var slots = isArray(info.secret_slots) ? info.secret_slots : [];
+  var when = info.created_at ? dateOf(info.created_at) : 'дата неизвестна';
+  var question = 'Восстановить всё из архива от ' + when + '?\n'
+    + 'Файлов: ' + dash(info.file_count) + ', ключей: ' + slots.length + '.\n'
+    + 'Текущая память, документы и настройки будут заменены. Перед заменой приложение сохранит копию.';
+  if(!confirm(question)){ setStatus('dataStatus', 'Восстановление отменено.', ''); return; }
+  transferState.restoring = true;
+  setStatus('dataStatus', 'Восстанавливаю…', '');
+  var started = call('restoreTransfer', [], 'ERROR: мост Ruri недоступен');
+  if(isErr(started)){
+    transferState.restoring = false;
+    var reason = errText(started);
+    setStatus('dataStatus', 'Восстановление не начато: ' + reason, 'bad');
+    pushError({ message: reason, explanation: 'Архив не восстановлен.', retryable: false });
+    renderChat(false, true);
+  }
+}
+
+window.onTransferInspected = function(json){
+  var data = parseJson(json, null);
+  if(!data || typeof data !== 'object'){
+    transferState.pending = null;
+    setStatus('dataStatus', 'Архив не разобран.', 'bad');
+    return;
+  }
+  transferState.pending = data;
+  var slots = isArray(data.secret_slots) ? data.secret_slots : [];
+  var when = data.created_at ? dateOf(data.created_at) : 'дата неизвестна';
+  setStatus('dataStatus', 'Архив от ' + when + ': файлов ' + dash(data.file_count)
+    + ', ключей ' + slots.length + '. Подтверди восстановление.', 'good');
+  confirmRestoreTransfer();
+};
+
+window.onTransferResult = function(success, message){
+  var text = String(message === null || message === undefined ? '' : message);
+  if(success === true){
+    setStatus('dataStatus', text || 'Готово.', 'good');
+    if(transferState.restoring){
+      transferState.restoring = false;
+      transferState.pending = null;
+      /* The memory on disk has been replaced: reload the chat and every settings card. */
+      refreshEverything();
+      refreshChat(true, true);
     }
-    var result = call('importArchive', [text], 'ERROR: мост Ruri недоступен');
-    if(isErr(result)){ setStatus('dataStatus', 'Импорт не удался: ' + errText(result), 'bad'); return; }
-    setStatus('dataStatus', 'Память восстановлена из архива.', 'good');
-    refreshEverything();
-  };
-  reader.onerror = function(){ setStatus('dataStatus', 'Не удалось прочитать файл.', 'bad'); };
-  reader.readAsText(file);
-}
+    return;
+  }
+  transferState.restoring = false;
+  setStatus('dataStatus', text || 'Не получилось.', 'bad');
+  pushError({ message: text || 'Не получилось.', explanation: 'Сохранение или восстановление не выполнено.', retryable: false });
+  renderChat(false, true);
+};
 
 /* ======================================================================
    ОБЩЕЕ
@@ -2619,19 +2660,10 @@ function bindEvents(){
   var diagLog = $('diagLog');
   if(diagLog) diagLog.addEventListener('click', toggleDiagLog);
 
-  var exportBtn = $('exportBtn');
-  if(exportBtn) exportBtn.addEventListener('click', exportData);
-  var importBtn = $('importBtn');
-  if(importBtn) importBtn.addEventListener('click', function(){
-    var file = $('importFile');
-    if(file) file.click();
-  });
-  var importFile = $('importFile');
-  if(importFile) importFile.addEventListener('change', function(){
-    var file = importFile.files && importFile.files[0];
-    if(file) importData(file);
-    importFile.value = '';
-  });
+  var transferExportBtn = $('transferExportBtn');
+  if(transferExportBtn) transferExportBtn.addEventListener('click', exportTransfer);
+  var transferImportBtn = $('transferImportBtn');
+  if(transferImportBtn) transferImportBtn.addEventListener('click', pickTransferToRestore);
 
   var onboardingStart = $('onboardingStart');
   if(onboardingStart) onboardingStart.addEventListener('click', finishOnboarding);
