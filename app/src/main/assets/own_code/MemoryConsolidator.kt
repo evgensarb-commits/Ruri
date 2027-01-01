@@ -372,7 +372,11 @@ object MemoryConsolidator {
     private fun normalizeForCompare(value: String): String =
         value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    internal fun requestBestModel(root: java.io.File, prompt: String): Pair<JSONObject, String>? {
+    internal fun requestBestModel(
+        root: java.io.File,
+        prompt: String,
+        accept: (JSONObject) -> Boolean = { it.optString("summary").isNotBlank() }
+    ): Pair<JSONObject, String>? {
         val config = try { JSONObject(SecretStore.readRuntimeConfig(root)) } catch (_: Exception) { return null }
         val models = config.optJSONArray("models") ?: return null
         if (models.length() == 0) return null
@@ -392,7 +396,7 @@ object MemoryConsolidator {
                 runCatching { RouteMeta.recordFailure(root, routeId, "other", Task.REASON) }
                 continue
             }
-            if (parsed.optString("summary").isNotBlank()) {
+            if (accept(parsed)) {
                 runCatching { RouteMeta.recordSuccess(root, routeId, Task.REASON) }
                 val name = model.optString("name", model.optString("id", "model"))
                 return parsed to name
