@@ -147,6 +147,10 @@ object MemoryConsolidator {
             .sortedByDescending { MemoryWeight.weightOf(it) }
         val safeFacts = JSONArray()
         for (fact in ranked.take(80)) {
+            // A rejected claim is worthless and a challenged one is not evidence. Feeding them to
+            // the autobiography let disputed material become part of who she is.
+            val status = fact.optString("status", "asserted")
+            if (status == Provenance.STATUS_REJECTED || status == Provenance.STATUS_CHALLENGED) continue
             val text = SecretRedactor.redactText(fact.optString("text"))
             if (text.isBlank() || text.contains(SecretRedactor.PLACEHOLDER)) continue
             // "Wake me at 10" and "errands at 16:00" are his to-do list. They used to be filed as
@@ -160,7 +164,7 @@ object MemoryConsolidator {
                     .put("category", fact.optString("category"))
                     .put("confidence", fact.optDouble("confidence", 0.0))
                     .put("origin", fact.optString("origin"))
-                    .put("status", fact.optString("status", "asserted"))
+                    .put("status", status)
                     .put("source_event_ids", fact.optJSONArray("source_event_ids") ?: JSONArray())
             )
         }
