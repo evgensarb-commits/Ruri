@@ -3913,7 +3913,9 @@ class JournalReadScopeTest {
         // The recent exchange must survive; keeping only the last message is the defect.
         assertTrue("the dialogue must be collected",
             fn.contains("dialogue.takeLast(keepTurns"))
-        assertTrue(fn.contains("toolResults.takeLast(6)"))
+        // Tool results are kept up to the same hop ceiling the loop uses, then emitted in their
+        // original position rather than appended after later dialogue.
+        assertTrue(fn.contains("toolResults.takeLast(MAX_TOOL_HOPS)"))
     }
 }
 
@@ -5370,12 +5372,15 @@ class MemoryQuizTest {
     }
 
     @Test fun theThinkerNeverWritesFacts() {
+        // The refusal moved to the execution seam: executeTool now refuses remember_fact from any
+        // non-chat origin, so the old post-hoc check in Thinker (which ran after a silently
+        // successful write) was dead code and is gone.
+        val engine = RepoSources.text("app/src/main/java/com/ruri/ChatEngine.kt")
+        assertTrue("a refusal must be recorded", engine.contains("fact_write_refused"))
+        assertTrue("it must be keyed on the autonomous origin",
+            engine.contains("\"remember_fact\" && origin != \"chat\""))
         val thinker = RepoSources.text("app/src/main/java/com/ruri/Thinker.kt")
-        assertTrue("a refusal must be recorded",
-            thinker.contains("fact_write_refused"))
-        // Facts come from the extractor, which verifies evidence; the diary writer must not.
-        assertTrue("and it must be triggered by a fact write",
-            thinker.contains("\"remember_fact\""))
+        assertFalse("the dead post-hoc check must be gone", thinker.contains("fact_write_refused"))
     }
 
     @Test fun theExtractorAsksForImportanceAndKind() {

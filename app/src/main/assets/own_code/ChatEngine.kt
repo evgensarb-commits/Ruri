@@ -399,15 +399,47 @@ object ChatEngine {
         // bare object, so relying on it alone would drop the request it already made. The queue
         // from stripActions() is the source of truth for the first hop.
         var queued: List<JSONObject> = requests
+        // A rejected action earns one explicit explanation and one retry, not a silent placeholder.
+        // A model that still cannot fix it falls through to the ordinary reply path.
+        var rejectionFeedbackSent = false
         while (hops < MAX_TOOL_HOPS) {
             // On every hop, not just the first: `parseAction` accepts only a bare object, so a
             // model that answers with prose plus a JSON block had its request dropped from hop 2
             // onward and was never even told the request was ignored.
             val fromProse = ToolLoop.stripActions(current).third
-            val action = queued.firstOrNull { ChatEngine.parseAction(it.toString()) != null }
-                ?: fromProse.firstOrNull { ChatEngine.parseAction(it.toString()) != null }
-                ?: parseAction(current)
-                ?: break
+            // A request the parser refuses is still a request: keep the raw candidates so the
+            // model can be told exactly what was wrong instead of silently receiving prose.
+            val queuedValid = if (hops == 0) queued.firstOrNull {
+                ChatEngine.parseAction(it.toString()) != null
+            } else null
+            val proseValid = fromProse.firstOrNull { ChatEngine.parseAction(it.toString()) != null }
+            val action = queuedValid ?: proseValid ?: parseAction(current)
+            if (action == null) {
+                // There was a recognised tool request, but none of them validates. Tell the model
+                // concretely why and ask for one corrected attempt; the flag keeps this from
+                // costing more than one extra request.
+                val rejected = (if (hops == 0) queued.firstOrNull() else null)
+                    ?: fromProse.firstOrNull()
+                if (rejected != null && !rejectionFeedbackSent) {
+                    rejectionFeedbackSent = true
+                    val rejectedName = rejected.optString("action")
+                    messages.put(JSONObject().put("role", "user").put("content",
+                        "ИНСТРУМЕНТ НЕ ПРИНЯТ $rejectedName: ${invalidActionReason(rejected)}. " +
+                            "Исправь параметры и верни действие ещё раз, или ответь обычной прозой."))
+                    queued = emptyList()
+                    current = requestToolFollowup(
+                        model = JSONObject().put("api_key", Route.apiKey(root)),
+                        messages = messages,
+                        root = root,
+                        routeId = Route.providerId(root),
+                        task = Task.CHAT,
+                        maxTokens = ChatStyle.replyBudget(root, currentCommanderText(root))
+                    ) ?: break
+                    hops++
+                    continue
+                }
+                break
+            }
             val name = action.optString("action")
             val params = JSONObject(action.toString())
             params.remove("action")
@@ -987,6 +1019,70 @@ object ChatEngine {
             ?: "(не смогла сформулировать ответ)"
     }
 
+    /**
+     * The exact key set each action accepts, or null when the action has no executor.
+     *
+     * Shared by [parseAction] (to reject malformed calls) and [invalidActionReason] (to explain a
+     * rejection to the model), so the accepted keys and the explanation can never drift apart.
+     */
+    private fun allowedKeysFor(name: String): Set<String>? = when (name) {
+        "recall" -> setOf("action", "query", "scope", "limit")
+        "remember_fact" -> setOf("action", "text", "source_ids", "confidence")
+        "self_check" -> setOf("action")
+        "read_raw" -> setOf("action", "after_offset", "limit", "types", "from_ts", "to_ts")
+        "challenge_claim" -> setOf("action", "store", "claim_id", "reason")
+        "propose_appearance" -> setOf("action", "field", "value", "reason", "source_ids")
+        "read_url" -> setOf("action", "url")
+        "web_search" -> setOf("action", "query", "limit")
+        "read_document" -> setOf("action", "name", "page")
+        "look_at_image" -> setOf("action", "name")
+        "set_alarm" -> setOf("action", "at", "label", "kind")
+        "cancel_alarm" -> setOf("action", "id")
+        "set_task" -> setOf("action", "text", "source_ids")
+        "complete_task" -> setOf("action", "id")
+        "set_goal" -> setOf("action", "text", "source_ids")
+        "complete_goal" -> setOf("action", "id")
+        "read_own_code" -> setOf("action", "file", "page")
+        else -> null
+    }
+
+    /**
+     * A concrete reason why [parseAction] refused [action].
+     *
+     * A rejected tool call used to collapse into a generic placeholder. The model is told exactly
+     * what is wrong — an unknown action, extra keys, or a bad parameter — so its one retry can
+     * actually fix the call instead of resending the same broken one.
+     */
+    internal fun invalidActionReason(action: JSONObject): String {
+        val name = action.optString("action")
+        val allowed = allowedKeysFor(name)
+            ?: return "неизвестное действие «$name»"
+        val extra = action.keys().asSequence().filter { it !in allowed }.toList()
+        if (extra.isNotEmpty()) {
+            return "лишние ключи " + extra.joinToString(", ") { "«$it»" } +
+                "; допустимы: " + allowed.joinToString(", ")
+        }
+        return when (name) {
+            "remember_fact" -> "недопустимый параметр text (нужно от 5 до 300 символов)"
+            "set_task" -> "недопустимый параметр text (нужно от 3 до ${Tasks.MAX_TEXT} символов)"
+            "set_goal" -> "недопустимый параметр text (нужно от 3 до ${Tasks.MAX_GOAL_TEXT} символов)"
+            "recall" -> "недопустимый параметр query, scope или limit"
+            "read_raw" -> "недопустимый параметр after_offset или limit"
+            "challenge_claim" -> "недопустимый параметр store или claim_id"
+            "propose_appearance" -> "недопустимый параметр field, value или reason"
+            "read_url" -> "недопустимый параметр url"
+            "web_search" -> "недопустимый параметр query или limit"
+            "read_document" -> "недопустимый параметр name или page"
+            "look_at_image" -> "недопустимый параметр name"
+            "set_alarm" -> "недопустимый параметр at, label или kind"
+            "cancel_alarm" -> "недопустимый параметр id"
+            "complete_task" -> "недопустимый параметр id"
+            "complete_goal" -> "недопустимый параметр id"
+            "read_own_code" -> "недопустимый параметр file или page"
+            else -> "недопустимые параметры действия «$name»"
+        }
+    }
+
     /** Accepted action protocol. Only the tools that still have an executor are allowed. */
     internal fun parseAction(reply: String): JSONObject? {
         val trimmed = reply.trim()
@@ -995,26 +1091,7 @@ object ChatEngine {
             ?: return null
         val action = runCatching { JSONObject(jsonText) }.getOrNull() ?: return null
         val name = action.optString("action")
-        val allowed = when (name) {
-            "recall" -> setOf("action", "query", "scope", "limit")
-            "remember_fact" -> setOf("action", "text", "source_ids", "confidence")
-            "self_check" -> setOf("action")
-            "read_raw" -> setOf("action", "after_offset", "limit", "types", "from_ts", "to_ts")
-            "challenge_claim" -> setOf("action", "store", "claim_id", "reason")
-            "propose_appearance" -> setOf("action", "field", "value", "reason", "source_ids")
-            "read_url" -> setOf("action", "url")
-            "web_search" -> setOf("action", "query", "limit")
-            "read_document" -> setOf("action", "name", "page")
-            "look_at_image" -> setOf("action", "name")
-            "set_alarm" -> setOf("action", "at", "label", "kind")
-            "cancel_alarm" -> setOf("action", "id")
-            "set_task" -> setOf("action", "text", "source_ids")
-            "complete_task" -> setOf("action", "id")
-            "set_goal" -> setOf("action", "text", "source_ids")
-            "complete_goal" -> setOf("action", "id")
-            "read_own_code" -> setOf("action", "file", "page")
-            else -> return null
-        }
+        val allowed = allowedKeysFor(name) ?: return null
         val keys = action.keys()
         while (keys.hasNext()) if (keys.next() !in allowed) return null
         when (name) {
@@ -1109,6 +1186,17 @@ object ChatEngine {
 
     internal fun executeTool(root: File, action: String, params: JSONObject, origin: String = "chat"): Pair<Boolean, String> {
         return try {
+            // A fact must never be written from autonomous thinking. Facts come from the extractor,
+            // the only writer that verifies evidence against the journal. Enforcing this at the
+            // execution seam covers every autonomous path, not just the diary one, and makes the
+            // old post-hoc check in Thinker unnecessary.
+            if (action == "remember_fact" && origin != "chat") {
+                FileManager.appendEvent(root, JSONObject()
+                    .put("type", "fact_write_refused")
+                    .put("source", "thinker")
+                    .put("text", SecretRedactor.redactText(params.optString("text")).take(240)))
+                return false to "Факт из автономной мысли не записывается: факты пишет программа извлечения по журналу."
+            }
             when (action) {
                 "recall" -> true to SecretRedactor.redactText(
                     MemoryRetriever.search(
@@ -1196,7 +1284,7 @@ object ChatEngine {
                         field = params.optString("field"),
                         value = params.optString("value"),
                         reason = params.optString("reason"),
-                        origin = "chat",
+                        origin = origin,
                         sourceIds = sources
                     )
                     true to message
@@ -1455,9 +1543,18 @@ object ChatEngine {
         // The recent exchange is the point of this function and used to be thrown away: only the
         // very last Commander message survived, so after any tool call she answered it as if it had
         // arrived alone — no topic, no previous question, no reply of her own to continue.
+        //
+        // Selection is by count, but emission is by ORIGINAL position: taking the last tool results
+        // and appending them after the dialogue put an old result below a newer question, so the
+        // tail read as if the result answered the wrong message. Keep every result of a long tool
+        // chain (up to the same 8-hop ceiling the loop uses) in its natural place instead.
+        val keepDialogue = dialogue.takeLast(keepTurns.coerceAtLeast(2)).toHashSet()
+        val keepTools = toolResults.takeLast(MAX_TOOL_HOPS).toHashSet()
         extraSystem.forEach { out.put(it) }
-        dialogue.takeLast(keepTurns.coerceAtLeast(2)).forEach { out.put(it) }
-        toolResults.takeLast(6).forEach { out.put(it) }
+        for (i in 1 until messages.length()) {
+            val m = messages.optJSONObject(i) ?: continue
+            if (m in keepDialogue || m in keepTools) out.put(m)
+        }
         return out
     }
 
