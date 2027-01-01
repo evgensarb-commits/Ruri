@@ -147,8 +147,11 @@ object MemoryRetriever {
             val facts = readJson(root, "memory/L1_facts.json").optJSONArray("facts") ?: JSONArray()
             for (i in 0 until facts.length()) {
                 val fact = facts.optJSONObject(i) ?: continue
-                // Rejected claims are not evidence: searching must never resurrect them silently.
-                if (fact.optString("status") == "rejected") continue
+                // Rejected and challenged claims are not durable evidence: searching must never
+                // resurrect them silently. (Challenged claims stay visible only in the disputed
+                // "unverified claims" display, which is a warning rather than evidence.)
+                val status = fact.optString("status", "asserted")
+                if (status == Provenance.STATUS_REJECTED || status == Provenance.STATUS_CHALLENGED) continue
                 val text = fact.optString("text").trim()
                 if (text.isBlank()) continue
                 val label = if (fact.optString("status") == "assumption") "предположение" else "устойчивый факт"
