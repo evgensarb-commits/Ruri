@@ -63,4 +63,26 @@ class PromptToolFixesTest {
             root.deleteRecursively()
         }
     }
+
+    // ---------------------------------------------------------------- P1b
+
+    @Test
+    fun exhaustedFollowupAfterAToolReturnsEmptyNotTheErrorLiteral() {
+        val root = root("tool-exhausted")
+        try {
+            val result = ToolLoop.runToolLoop(
+                root,
+                """{"action":"recall","query":"test"}""",
+                JSONArray(),
+                performTool = { _, _ -> true to "found" },
+                requestNext = { null }
+            )
+            assertEquals("an exhausted follow-up must yield an empty thought, not an error literal", "",
+                result)
+            assertFalse("the publishable error literal must not leak",
+                result.contains("Не удалось получить ответ после выполнения инструмента"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

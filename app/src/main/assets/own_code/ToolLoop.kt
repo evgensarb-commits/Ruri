@@ -118,7 +118,11 @@ object ToolLoop {
             hops++
             if (hops == 64) messages.put(JSONObject().put("role", "system")
                 .put("content", "Лимит инструментов исчерпан — ответь обычной прозой"))
-            current = requestNext(messages) ?: return finish("Не удалось получить ответ после выполнения инструмента.")
+            // After at least one tool hop an exhausted follow-up must not become a publishable
+            // message: returning the error literal made Thinker store it as a diary entry or an
+            // initiative. An empty string lets the caller's blank handling record thought_lost and
+            // store nothing. The 64-hop limit message above is unchanged.
+            current = requestNext(messages) ?: return finish("")
         }
     }
 
