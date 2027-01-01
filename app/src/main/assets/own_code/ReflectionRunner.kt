@@ -45,12 +45,15 @@ object ReflectionRunner {
 
         val result = ReflectionPass.run(root) { window ->
             val prompt = buildPrompt(window)
-            val raw = request(root, apiKey, prompt) ?: return@run emptyList()
+            val raw = request(root, apiKey, prompt) ?: return@run null
             parseCandidates(raw)
         }
-        runCatching {
-            FileManager.updateL4State(root) { state ->
-                state.put(STATE_KEY, System.currentTimeMillis())
+        // A failed pass must not look like a completed one: only stamp the run when it really ran.
+        if (!result.failed) {
+            runCatching {
+                FileManager.updateL4State(root) { state ->
+                    state.put(STATE_KEY, System.currentTimeMillis())
+                }
             }
         }
         return result

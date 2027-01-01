@@ -32,7 +32,9 @@ object ReflectionPass {
         val skipped: Int,
         val nextOffset: Long,
         val exhausted: Boolean,
-        val reason: String
+        val reason: String,
+        /** True when the derivation/provider failed; the cursor was not advanced. */
+        val failed: Boolean = false
     )
 
     fun cursor(root: File): Long = runCatching {
@@ -61,12 +63,14 @@ object ReflectionPass {
      * cannot be forgotten by whichever model or heuristic is plugged in.
      *
      * @param derive receives the window and may return candidates, each requiring `text` and
-     *        `source_ids`; anything without sources is downgraded to an assumption.
+     *        `source_ids`; anything without sources is downgraded to an assumption. It returns
+     *        null when the model/provider could not be reached, which is distinct from an empty
+     *        list (a successful pass that found nothing).
      */
     fun run(
         root: File,
         now: Long = System.currentTimeMillis(),
-        derive: (List<RawLog.Entry>) -> List<JSONObject>
+        derive: (List<RawLog.Entry>) -> List<JSONObject>?
     ): PassResult {
         val start = cursor(root)
         val (window, nextOffset) = RawLog.read(
@@ -88,7 +92,21 @@ object ReflectionPass {
             bounded.add(entry)
         }
 
-        val candidates = runCatching { derive(bounded) }.getOrDefault(emptyList())
+        val candidates = runCatching { derive(bounded) }.getOrNull()
+        if (candidates == null) {
+            // Provider/model failure is not "nothing to reflect on". Publishing nothing and
+            // leaving the cursor untouched means the same window is retried, instead of being
+            // silently consumed with the conclusion lost.
+            return PassResult(
+                readEvents = bounded.size,
+                written = 0,
+                skipped = 0,
+                nextOffset = start,
+                exhausted = false,
+                reason = "модель недоступна",
+                failed = true
+            )
+        }
         var written = 0
         var skipped = 0
         for (candidate in candidates) {
