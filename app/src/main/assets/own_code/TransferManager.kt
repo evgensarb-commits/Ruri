@@ -452,8 +452,9 @@ object TransferManager {
 
     /** Returns the number of duplicate L0 ids repaired while installing the archived journal. */
     private fun applyEntries(root: File, verified: Verified): Int {
+        // Streamed file-to-file: the journal can be tens of megabytes, so it is never read whole.
         val repaired = verified.entries[L0_PATH]?.let {
-            FileManager.replaceL0FromArchive(root, it.readText(Charsets.UTF_8))
+            FileManager.replaceL0FromArchive(root, it)
         } ?: 0
         for ((path, staged) in verified.entries.toSortedMap()) {
             when (path) {
@@ -494,7 +495,8 @@ object TransferManager {
     ): Boolean = try {
         val preL0 = File(preDir, L0_PATH)
         if (preL0.isFile) {
-            FileManager.replaceL0FromArchive(root, preL0.readText(Charsets.UTF_8))
+            // Streamed from the pre-restore copy for the same reason as applyEntries.
+            FileManager.replaceL0FromArchive(root, preL0)
         } else {
             File(root, L0_PATH).delete()
         }

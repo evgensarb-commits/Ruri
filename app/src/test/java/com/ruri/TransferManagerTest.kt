@@ -10,6 +10,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -499,11 +500,175 @@ class TransferManagerTest {
         assertEquals(2, l0Lines(root).size)
     }
 
+    // ------------------------------------------------------------ 10. streaming replacement
+
+    /**
+     * The file overload and the in-memory overload must emit the same journal. The only
+     * intentionally random values are the generated `legacy-<uuid>` ids (blank-id lines) and the
+     * repair event's own id/timestamp, so those are masked before the byte comparison.
+     */
+    @Test
+    fun fileAndStringReplacementsProduceIdenticalJournals() {
+        val content = listOf(
+            """{"id":"dup-1","type":"message","text":"first"}""",
+            """{"id":"dup-1","type":"message","text":"second"}""",
+            """{"id":"dup-1-dup2","type":"message","text":"taken suffix"}""",
+            "",
+            """{"type":"message","text":"blank id"}""",
+            """{"id":"norm-1","type":"message","ts":1700000000123}""",
+            """{"id":"norm-2","type":"message","timestamp":1700000000456,"source":"app","privacy":"public","schema_version":3}""",
+            """{"id":"norm-1","type":"message","text":"late duplicate"}"""
+        ).joinToString("\n")
+
+        val stringRoot = temporaryFolder.newFolder("string_root")
+        val fileRoot = temporaryFolder.newFolder("file_root")
+        FileManager.init(stringRoot)
+        FileManager.init(fileRoot)
+
+        val stringRepaired = FileManager.replaceL0FromArchive(stringRoot, content)
+        val source = File(fileRoot, "backup/source_l0.jsonl")
+        source.parentFile?.mkdirs()
+        source.writeText(content, Charsets.UTF_8)
+        val fileRepaired = FileManager.replaceL0FromArchive(fileRoot, source)
+
+        assertEquals(2, stringRepaired)
+        assertEquals(stringRepaired, fileRepaired)
+        val stringEvents = l0ImportedEvents(stringRoot)
+        val fileEvents = l0ImportedEvents(fileRoot)
+        assertEquals(stringEvents.size, fileEvents.size)
+        val legacy = Regex("legacy-[0-9a-fA-F-]{36}")
+        assertEquals(
+            stringEvents.joinToString("\n") { legacy.replace(it, "legacy-UUID") },
+            fileEvents.joinToString("\n") { legacy.replace(it, "legacy-UUID") }
+        )
+
+        val stringRepair = l0Lines(stringRoot).last().let { JSONObject(it) }
+        val fileRepair = l0Lines(fileRoot).last().let { JSONObject(it) }
+        assertEquals("l0_duplicate_ids_repaired", fileRepair.optString("type"))
+        assertEquals(stringRepair.optInt("repaired_count"), fileRepair.optInt("repaired_count"))
+        assertEquals(
+            stringRepair.getJSONArray("sample_ids").toString(),
+            fileRepair.getJSONArray("sample_ids").toString()
+        )
+    }
+
+    @Test
+    fun malformedJournalFailsWithoutTouchingTheOldL0() {
+        val root = temporaryFolder.newFolder("atomic_root")
+        FileManager.init(root)
+        val target = File(root, "memory/L0_raw.jsonl")
+        target.writeText(
+            """{"id":"old","type":"message","text":"keep"}""" + "\n",
+            Charsets.UTF_8
+        )
+        val before = target.readBytes()
+
+        val source = File(root, "backup/broken_l0.jsonl")
+        source.parentFile?.mkdirs()
+        source.writeText(
+            """{"id":"new","type":"message","text":"would be written"}""" + "\n" +
+                """{not json""" + "\n",
+            Charsets.UTF_8
+        )
+
+        assertThrows(org.json.JSONException::class.java) {
+            FileManager.replaceL0FromArchive(root, source)
+        }
+        assertArrayEquals("a failed replacement must leave the old journal intact", before, target.readBytes())
+        assertTrue(
+            "a failed replacement must not leave a temporary journal behind",
+            File(root, "memory").listFiles().orEmpty().none { it.name.contains(".tmp-") }
+        )
+    }
+
+    /**
+     * A journal large enough that the old `readText` + StringBuilder + `toString` path needed
+     * roughly three whole-journal copies. This test proves the round trip end to end; the JVM
+     * heap is larger than a phone's, so the memory claim itself is verified on a device.
+     *
+     * All journal inspection below is streamed, so the test itself never loads the big file.
+     */
+    @Test
+    fun largeJournalRoundTripStreamsWithoutLoadingItWhole() {
+        val source = temporaryFolder.newFolder("large_source")
+        FileManager.init(source)
+        val journal = File(source, "memory/L0_raw.jsonl")
+        val pad = "x".repeat(48)
+        val totalLines = 200_000
+        journal.bufferedWriter(Charsets.UTF_8).use { writer ->
+            for (i in 0 until totalLines) {
+                val id = if (i < 12) "bulk-dup-${i / 2}" else "bulk-$i"
+                val text = when (i) {
+                    0 -> "duplicate one marker"
+                    1 -> "duplicate two marker"
+                    else -> "line-$i $pad"
+                }
+                writer.write(
+                    """{"id":"$id","type":"message","text":"$text","timestamp":1795487343964}"""
+                )
+                writer.write("\n")
+            }
+        }
+        assertTrue(
+            "the generated journal must exceed 20 MiB, was ${journal.length()} bytes",
+            journal.length() > 20L * 1024L * 1024L
+        )
+
+        val out = File(source, "backup/exports/large.zip")
+        val exported = TransferManager.exportTo(source, out, "1.6", 7)
+        assertTrue(exported.message, exported.ok)
+
+        val dest = temporaryFolder.newFolder("large_dest")
+        FileManager.init(dest)
+        val restored = TransferManager.restoreFrom(dest, out)
+        assertTrue(restored.message, restored.ok)
+        assertTrue(
+            "the success message names the six repaired ids: ${restored.message}",
+            restored.message.contains("исправлено дублирующихся id: 6")
+        )
+
+        var lineCount = 0
+        val ids = HashSet<String>()
+        var repairEvent: JSONObject? = null
+        var firstDuplicateContent = false
+        var secondDuplicateContent = false
+        File(dest, "memory/L0_raw.jsonl").bufferedReader(Charsets.UTF_8).use { reader ->
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) continue
+                lineCount++
+                val event = JSONObject(line)
+                if (event.optString("type") == "l0_duplicate_ids_repaired") {
+                    repairEvent = event
+                    continue
+                }
+                val id = event.optString("id")
+                assertTrue("id must be unique after repair: $id", ids.add(id))
+                val text = event.optString("text")
+                if (text.startsWith("duplicate one marker")) firstDuplicateContent = true
+                if (text.startsWith("duplicate two marker")) secondDuplicateContent = true
+            }
+        }
+        assertEquals("every imported event must survive", totalLines, ids.size)
+        assertEquals("events plus one repair event", totalLines + 1, lineCount)
+        assertTrue("both duplicate contents must survive", firstDuplicateContent && secondDuplicateContent)
+        assertNotNull("duplicates must be reported", repairEvent)
+        assertEquals(6, repairEvent!!.optInt("repaired_count"))
+        assertEquals(5, repairEvent!!.getJSONArray("sample_ids").length())
+        assertTrue(
+            "the restored journal must not leave a temporary file behind",
+            File(dest, "memory").listFiles().orEmpty().none { it.name.contains(".tmp-") }
+        )
+    }
+
     // ------------------------------------------------------------ helpers
 
     private fun l0Lines(root: File): List<String> =
         File(root, "memory/L0_raw.jsonl").readText(Charsets.UTF_8)
             .lineSequence().filter { it.isNotBlank() }.toList()
+
+    private fun l0ImportedEvents(root: File): List<String> =
+        l0Lines(root).filter { JSONObject(it).optString("type") != "l0_duplicate_ids_repaired" }
 
     private fun collect(root: File): List<Pair<String, File>> {
         val output = ArrayList<Pair<String, File>>()
