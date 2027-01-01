@@ -110,7 +110,7 @@ button,input,select,textarea{font-family:inherit}
 .tick{color:var(--accent);letter-spacing:-.12em}
 .tick.read{color:#8ee6a8}
 /* Copy sits next to delete; both are quiet until the bubble is touched. */
-.copy{background:none;border:0;color:var(--text-dim);font:inherit;font-size:13px;line-height:1;
+.copy{background:none;border:0;color:var(--text-2);font:inherit;font-size:13px;line-height:1;
   padding:2px 4px;margin:0 2px;cursor:pointer;opacity:.55;transition:opacity .15s,color .15s}
 .copy:hover,.copy:active{opacity:1;color:var(--text)}
 .copy.copied{opacity:1;color:var(--good,#7ee787)}
@@ -598,6 +598,14 @@ function parseJson(raw, fallback){
   }catch(e){ return fallback; }
 }
 function readText(path){ return String(call('read', [path], '') || ''); }
+
+/* A bridge failure is not an empty list. When the bridge is missing or the call answered
+   ERROR:..., the pane must say so in its status line and placeholder instead of «пусто». */
+function bridgeReadFailure(raw){
+  if(!hasBridge()) return 'мост Ruri недоступен';
+  if(isErr(raw)) return errText(raw);
+  return '';
+}
 function isDeleted(id){
   if(!id) return false;
   var value = call('isMessageDeleted', [id], false);
@@ -1136,6 +1144,7 @@ function loadMemory(){
   var view = $('memoryView');
   if(!view) return;
   setText($('memoryStatus'), 'загрузка…');
+  memoryState.loadError = '';
   try{
     if(memoryState.chip === 'L0') renderJournal(view);
     else if(memoryState.chip === 'L1') renderFacts(view);
@@ -1145,7 +1154,8 @@ function loadMemory(){
     else if(memoryState.chip === 'INS') renderInsights(view);
     else if(memoryState.chip === 'SELF') renderSelfModel(view);
     else renderLifeState(view);
-    setText($('memoryStatus'), 'обновлено ' + timeOf(Date.now()));
+    if(memoryState.loadError) setText($('memoryStatus'), memoryState.loadError);
+    else setText($('memoryStatus'), 'обновлено ' + timeOf(Date.now()));
   }catch(error){
     view.innerHTML = '<div class="placeholder">Не удалось прочитать память: ' + esc(error && error.message ? error.message : 'ошибка') + '</div>';
     setText($('memoryStatus'), 'ошибка чтения');
@@ -1186,7 +1196,15 @@ function renderJournal(view){
 function renderJournalList(){
   var box = $('journalList');
   if(!box) return;
-  var items = parseJson(call('readLastEvents', [memoryState.filter, 100], '[]'), []);
+  var raw = call('readLastEvents', [memoryState.filter, 100], 'ERROR: мост Ruri недоступен');
+  var failure = bridgeReadFailure(raw);
+  if(failure){
+    memoryState.loadError = 'Не удалось прочитать журнал: ' + failure;
+    setText($('memoryStatus'), memoryState.loadError);
+    box.innerHTML = '<div class="placeholder">Не удалось прочитать журнал: ' + esc(failure) + '</div>';
+    return;
+  }
+  var items = parseJson(raw, []);
   if(!isArray(items) || !items.length){
     box.innerHTML = '<div class="placeholder">Записей нет.</div>';
     return;
@@ -1448,7 +1466,7 @@ var EMOTION_NAMES = {
   joy: '\u0440\u0430\u0434\u043e\u0441\u0442\u044c', affection: '\u043d\u0435\u0436\u043d\u043e\u0441\u0442\u044c',
   anger: '\u0437\u043b\u043e\u0441\u0442\u044c', sadness: '\u0433\u0440\u0443\u0441\u0442\u044c',
   anxiety: '\u0442\u0440\u0435\u0432\u043e\u0433\u0430', interest: '\u0438\u043d\u0442\u0435\u0440\u0435\u0441',
-  boredom: 'boredom', lust: 'lust',
+  boredom: 'скука', lust: 'томление',
   fatigue: '\u0443\u0441\u0442\u0430\u043b\u043e\u0441\u0442\u044c', longing: '\u0442\u043e\u0441\u043a\u0430'
 };
 
@@ -1924,7 +1942,15 @@ function saveCharacter(){
    НАСТРОЙКИ: резервные копии
    ====================================================================== */
 function loadBackups(){
-  var data = parseJson(call('readAutomaticBackupStatus', [], '{}'), {});
+  var raw = call('readAutomaticBackupStatus', [], 'ERROR: мост Ruri недоступен');
+  var failure = bridgeReadFailure(raw);
+  if(failure){
+    setText($('backupState'), 'Не удалось прочитать копии: ' + failure);
+    var failedSelect = $('backupSelect');
+    if(failedSelect) failedSelect.innerHTML = '<option value="">Копии недоступны</option>';
+    return;
+  }
+  var data = parseJson(raw, {});
   if(!data || typeof data !== 'object') data = {};
   var count = Number(data.count || 0);
   var maximum = Number(data.maximum || 0);
@@ -2034,7 +2060,7 @@ function renderDiagState(){
   html += kvRow('Нужен VPN', yesNo(route.needs_vpn));
   html += kvRow('Очередь', dash(queue.pending) + (queue.last_error_kind ? ' · ' + kindLabel(queue.last_error_kind) : ''));
   html += kvRow('Память', dash(memory.l0_size_kb) + ' КБ · фактов ' + dash(memory.l1_facts_count) + ' · запись ' + dateOf(memory.l0_last_append_at));
-  html += kvRow('Копии', dash(backups.automatic_count) + ' · последняя ' + dateOf(backups.latest_copy_at));
+  html += kvRow('Копии', dash(backups.automatic_count) + ' · последняя ' + dateOf(backups.latest_at));
   html += kvRow('Последняя попытка', dash(attempt.result) + (attempt.http_status !== null && attempt.http_status !== undefined ? ' · HTTP ' + attempt.http_status : '')
     + (attempt.error_kind ? ' · ' + kindLabel(attempt.error_kind) : ''));
   if(attempt.explanation) html += kvRow('Объяснение', attempt.explanation);
@@ -2314,7 +2340,14 @@ function uploadImage(file){
 function loadDocuments(){
   var box = $('docList');
   if(!box) return;
-  var names = parseJson(call('listDocuments', [], '[]'), []);
+  var raw = call('listDocuments', [], 'ERROR: мост Ruri недоступен');
+  var failure = bridgeReadFailure(raw);
+  if(failure){
+    setStatus('docStatus', 'Не удалось прочитать документы: ' + failure, 'bad');
+    box.innerHTML = '<div class="placeholder">Не удалось прочитать документы: ' + esc(failure) + '</div>';
+    return;
+  }
+  var names = parseJson(raw, []);
   if(!isArray(names) || !names.length){
     box.innerHTML = '<div class="placeholder">Документов пока нет.</div>';
     return;

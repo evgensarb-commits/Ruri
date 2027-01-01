@@ -43,8 +43,31 @@ object AlarmScheduler {
      */
     @Volatile private var appContext: Context? = null
 
+    /**
+     * The visible Activity, held weakly so the scheduler can never keep a destroyed screen alive.
+     *
+     * A tool call runs without a Context, so the only way to know whether a foreground window may
+     * be opened is to be told by the Activity itself: [attach] when it resumes, [detachActivity]
+     * when it pauses.
+     */
+    @Volatile private var foregroundActivity: java.lang.ref.WeakReference<android.app.Activity>? = null
+
     fun attach(context: Context) {
         appContext = context.applicationContext
+        if (context is android.app.Activity) {
+            foregroundActivity = java.lang.ref.WeakReference(context)
+        }
+    }
+
+    /** Called from the Activity's onPause: there is no visible screen any more. */
+    fun detachActivity() {
+        foregroundActivity = null
+    }
+
+    /** True only for a live, non-finishing, non-destroyed foreground Activity. */
+    internal fun hasForegroundActivity(): Boolean {
+        val activity = foregroundActivity?.get() ?: return false
+        return !activity.isFinishing && !activity.isDestroyed
     }
 
     /** True when Android will accept an exact alarm from this app. */
@@ -91,9 +114,9 @@ object AlarmScheduler {
         val context = appContext
             ?: return SystemClock.Result(false, false, "нет контекста приложения")
         val daily = alarm.kind == Alarms.KIND_DAILY
-        // A visible Activity may start the clock app; a background context may not. Saying which one
-        // this is lets the tool explain the difference instead of reporting a permission failure.
-        val foreground = (context as? android.app.Activity)?.let { !it.isFinishing && !it.isDestroyed } ?: false
+        // A visible Activity may start the clock app; a background context may not. The weak
+        // reference is the only signal that a screen is actually in front of the Commander.
+        val foreground = hasForegroundActivity()
         val result = SystemClock.register(
             context, alarm.label, atMs, daily,
             visibleAllowed = visibleAllowed && foreground
