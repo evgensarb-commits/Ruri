@@ -625,20 +625,97 @@ object FileManager {
      * repaired occurrences (0 when every id was already unique).
      */
     fun replaceL0FromArchive(root: File, content: String): Int {
-        // Every original id is collected before repairing: a generated suffix must not steal an
-        // id that appears later in the journal ("a", "a", "a-dup2" must not rename "a-dup2").
+        // A String is already resident, so its normalized copy may stay resident too. The line
+        // processing itself is shared with the streaming overload below.
+        val lines = content.lineSequence()
+        val existingIds = collectL0Ids(lines)
+        val sampleIds = ArrayList<String>()
+        val normalized = StringBuilder()
+        val repaired = repairJournalLines(lines, existingIds, sampleIds) { normalized.append(it) }
+        val target = safe(root, L0_PATH) ?: throw IllegalStateException("Invalid L0 path")
+        synchronized(l0Lock) {
+            atomicWrite(target, normalized.toString())
+            appendDuplicateRepairEvent(root, repaired, sampleIds)
+        }
+        return repaired
+    }
+
+    /**
+     * Streaming variant of [replaceL0FromArchive]: the source journal is read line by line and
+     * the normalized journal is written to a temporary file beside the target, synced, then
+     * renamed over it. No whole-journal String or ByteArray is created, so an 83 MB journal no
+     * longer needs one 83 MB contiguous allocation (the reported OutOfMemoryError).
+     *
+     * Failure atomicity: the temporary file is removed on any exception, leaving the previous
+     * journal exactly as it was. The rename and the repair event happen under [l0Lock], just like
+     * the in-memory overload, so a reader never observes a half-written journal.
+     */
+    fun replaceL0FromArchive(root: File, source: File): Int {
+        val target = safe(root, L0_PATH) ?: throw IllegalStateException("Invalid L0 path")
+        val sampleIds = ArrayList<String>()
+        var repaired = 0
+        synchronized(l0Lock) {
+            // Every original id is collected before repairing: a generated suffix must not steal
+            // an id that appears later in the journal ("a", "a", "a-dup2" must not rename "a-dup2").
+            val existingIds = source.bufferedReader(Charsets.UTF_8).useLines { collectL0Ids(it) }
+            val parent = target.parentFile ?: throw IllegalArgumentException("Data file has no parent")
+            if (!parent.exists() && !parent.mkdirs()) throw IllegalStateException("Cannot create data directory")
+            val temp = File(parent, target.name + ".tmp-" + UUID.randomUUID())
+            try {
+                FileOutputStream(temp).use { output ->
+                    val writer = output.bufferedWriter(Charsets.UTF_8)
+                    repaired = source.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                        repairJournalLines(lines, existingIds, sampleIds) { line ->
+                            writer.write(line)
+                        }
+                    }
+                    writer.flush()
+                    output.flush()
+                    output.fd.sync()
+                }
+                try {
+                    Files.move(
+                        temp.toPath(), target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+                    )
+                } catch (_: AtomicMoveNotSupportedException) {
+                    Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                }
+            } finally {
+                if (temp.exists()) temp.delete()
+            }
+            appendDuplicateRepairEvent(root, repaired, sampleIds)
+        }
+        return repaired
+    }
+
+    /** Collects every id from one journal pass; used for the collision pre-scan. */
+    private fun collectL0Ids(lines: Sequence<String>): HashSet<String> {
         val existingIds = HashSet<String>()
-        content.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+        lines.forEach { line ->
+            if (line.isBlank()) return@forEach
             val id = SecretRedactor.redactEvent(JSONObject(line)).optString("id")
             if (id.isNotBlank()) existingIds.add(id)
         }
+        return existingIds
+    }
 
-        val normalized = StringBuilder()
+    /**
+     * Normalizes journal lines and repairs duplicate ids, passing each finished event plus its
+     * trailing `\n` to [sink]. Both overloads share this code so they emit the same bytes;
+     * [sampleIds] receives up to five repaired original ids.
+     */
+    private fun repairJournalLines(
+        lines: Sequence<String>,
+        existingIds: Set<String>,
+        sampleIds: MutableList<String>,
+        sink: (String) -> Unit
+    ): Int {
         val usedIds = HashSet<String>()
         val nextSuffix = HashMap<String, Int>()
-        val sampleIds = ArrayList<String>()
         var repaired = 0
-        content.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+        lines.forEach { line ->
+            if (line.isBlank()) return@forEach
             val event = SecretRedactor.redactEvent(JSONObject(line))
             val id = event.optString("id")
             if (id.isBlank()) {
@@ -666,22 +743,21 @@ object FileManager {
             if (!event.has("source")) event.put("source", "legacy")
             if (!event.has("privacy")) event.put("privacy", "local")
             if (!event.has("schema_version")) event.put("schema_version", 1)
-            normalized.append(event.toString()).append('\n')
-        }
-        val target = safe(root, L0_PATH) ?: throw IllegalStateException("Invalid L0 path")
-        synchronized(l0Lock) {
-            atomicWrite(target, normalized.toString())
-            if (repaired > 0) {
-                appendEvent(
-                    root,
-                    JSONObject()
-                        .put("type", "l0_duplicate_ids_repaired")
-                        .put("repaired_count", repaired)
-                        .put("sample_ids", JSONArray(sampleIds))
-                )
-            }
+            sink(event.toString() + "\n")
         }
         return repaired
+    }
+
+    /** Records a completed duplicate-id repair; only reached after the journal write succeeded. */
+    private fun appendDuplicateRepairEvent(root: File, repaired: Int, sampleIds: List<String>) {
+        if (repaired <= 0) return
+        appendEvent(
+            root,
+            JSONObject()
+                .put("type", "l0_duplicate_ids_repaired")
+                .put("repaired_count", repaired)
+                .put("sample_ids", JSONArray(sampleIds))
+        )
     }
 
     fun list(root: File, path: String): String {

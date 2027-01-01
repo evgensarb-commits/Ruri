@@ -228,8 +228,9 @@ object LocalBackupManager {
         val files = extracted.files
         // Append-only history first, then ordinary state files. Both are written before any
         // deletion so a failure in the middle cannot leave a half-deleted tree.
+        // Streamed file-to-file: a large journal is never loaded whole into a String.
         files["memory/L0_raw.jsonl"]?.let { staged ->
-            FileManager.replaceL0FromArchive(root, staged.readText(Charsets.UTF_8))
+            FileManager.replaceL0FromArchive(root, staged)
         }
         files.keys.filter { it != "memory/L0_raw.jsonl" }.sorted().forEach { path ->
             val staged = files.getValue(path)
