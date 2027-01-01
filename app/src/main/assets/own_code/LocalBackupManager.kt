@@ -375,14 +375,18 @@ object LocalBackupManager {
                     require(entry.name != "core/secrets.enc.json" && !entry.name.startsWith("backup/")) {
                         "Forbidden archive path"
                     }
-                    require(!files.containsKey(entry.name)) { "Duplicate archive entry" }
                     require(files.size < MAX_ENTRIES) { "Too many archive entries" }
                     // Canonical containment: the entry may not escape the staging directory through
                     // "..", a drive prefix or a platform separator (Windows treats "\" as one).
+                    // The canonical relative path must also equal the stored name, so "memory/./x"
+                    // or a doubled separator cannot smuggle a path past the checks above (for
+                    // example onto core/secrets.enc.json or onto the append-only journal).
                     val target = File(stageCanonical, entry.name).canonicalFile
-                    require(target != stageCanonical && target.toPath().startsWith(stageCanonical.toPath())) {
-                        "Unsafe archive entry"
-                    }
+                    val relative = if (target == stageCanonical) "" else
+                        stageCanonical.toPath().relativize(target.toPath()).toString()
+                            .replace(File.separatorChar, '/')
+                    require(relative.isNotEmpty() && relative == entry.name) { "Unsafe archive entry" }
+                    require(!files.containsKey(relative)) { "Duplicate archive entry" }
                     val parent = target.parentFile
                     if (parent != null && !parent.exists() && !parent.mkdirs()) {
                         throw IllegalStateException("Cannot create restore directory")
@@ -401,9 +405,9 @@ object LocalBackupManager {
                             size += count.toLong()
                         }
                     }
-                    files[entry.name] = target
-                    sizes[entry.name] = size
-                    digests[entry.name] = digestHex(digest.digest())
+                    files[relative] = target
+                    sizes[relative] = size
+                    digests[relative] = digestHex(digest.digest())
                 }
                 zip.closeEntry()
                 entry = zip.nextEntry
