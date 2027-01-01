@@ -73,7 +73,13 @@ object UrlReader {
         val initial = runCatching { URI(url.trim()) }.getOrNull()
             ?: return false to "Недопустимый URL"
         val scheme = initial.scheme?.lowercase() ?: return false to "Недопустимый URL"
-        if (scheme != "http" && scheme != "https" || initial.rawUserInfo != null || initial.host.isNullOrBlank()) {
+        if (scheme == "http") {
+            // The application forbids cleartext traffic (usesCleartextTraffic=false), so an http
+            // page would fail at the socket anyway. Say that plainly instead of a generic network
+            // error; a permissive network-security config is deliberately not added.
+            return false to "Страница по http не открывается: приложение запрещает незашифрованный трафик, нужна https-ссылка."
+        }
+        if (scheme != "https" || initial.rawUserInfo != null || initial.host.isNullOrBlank()) {
             return false to "Недопустимый URL"
         }
         if (isDeniedUrl(url)) return false to "URL заблокирован"
@@ -108,10 +114,8 @@ object UrlReader {
                         ?: return false to "Перенаправление без адреса"
                     val next = target.resolve(location)
                     val nextScheme = next.scheme?.lowercase()
-                    // Never downgrade https to http, and re-check the redirect target.
-                    if ((nextScheme != "http" && nextScheme != "https") ||
-                        (target.scheme.equals("https", true) && !nextScheme.equals("https", true))
-                    ) {
+                    // Only https may be fetched: never downgrade, never follow an http redirect.
+                    if (nextScheme != "https") {
                         return false to "Недопустимое перенаправление"
                     }
                     if (next.host.isNullOrBlank() || !isPublicHost(next.host)) {

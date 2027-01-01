@@ -17,12 +17,14 @@ import java.util.zip.ZipInputStream
  */
 object DocReader {
     const val DIR = "documents"
-    private const val MAX_FILE_BYTES = 12L * 1024L * 1024L
     private const val PAGE_CHARS = 6000
     private const val MAX_OFFICE_ENTRIES = 2000
     private const val MAX_OFFICE_TOTAL_UNCOMPRESSED = 64 * 1024 * 1024
     private const val MAX_OFFICE_ENTRY_BYTES = 32 * 1024 * 1024
     private const val MAX_IMAGE_ENTRY_BYTES = 8 * 1024 * 1024
+
+    /** Largest document accepted from the interface. Shared with the upload-size guard. */
+    internal const val MAX_FILE_BYTES = 12L * 1024L * 1024L
 
     /** One stored document plus its extracted text. */
     class Document(
@@ -43,9 +45,66 @@ object DocReader {
         val safe = sanitizeName(displayName)
         val dir = File(root, DIR)
         if (!dir.exists()) dir.mkdirs()
-        val target = File(dir, safe)
+        val target = uniqueTarget(dir, safe)
         target.writeBytes(bytes)
-        return safe
+        return target.name
+    }
+
+    /**
+     * Refuses to overwrite an existing document.
+     *
+     * Two different names can sanitise to the same file — "файл?.pdf" and "файл*.pdf" both become
+     * "файл_.pdf" — so a numeric suffix is appended before the extension until the name is free.
+     */
+    private fun uniqueTarget(dir: File, safe: String): File {
+        var candidate = File(dir, safe)
+        if (!candidate.exists()) return candidate
+        val dot = safe.lastIndexOf('.')
+        val stem = if (dot > 0) safe.substring(0, dot) else safe
+        val extension = if (dot > 0) safe.substring(dot) else ""
+        var counter = 2
+        while (candidate.exists()) {
+            candidate = File(dir, stem + "_" + counter + extension)
+            counter++
+        }
+        return candidate
+    }
+
+    /**
+     * Approximate decoded size of a Base64 payload, computed without decoding it.
+     *
+     * Four characters carry three bytes; whitespace and padding are ignored.
+     */
+    internal fun decodedSize(base64: String): Long {
+        var characters = 0L
+        var padding = 0L
+        for (ch in base64) {
+            when {
+                ch == '\n' || ch == '\r' || ch == ' ' || ch == '\t' -> Unit
+                ch == '=' -> padding++
+                else -> characters++
+            }
+        }
+        if (characters == 0L) return 0L
+        val groups = (characters + 3L) / 4L
+        return (groups * 3L - padding).coerceAtLeast(0L)
+    }
+
+    /**
+     * Decodes Base64 only when the payload cannot exceed [maxBytes].
+     *
+     * The length is checked first: decoding a 200 MB attachment only to reject it would already
+     * have allocated the memory the limit exists to protect. Returns null for an oversized or
+     * malformed payload.
+     */
+    internal fun decodeBounded(base64: String, maxBytes: Long): ByteArray? {
+        if (maxBytes <= 0L) return null
+        if (decodedSize(base64) > maxBytes) return null
+        val compact = base64.filterNot { it == '\n' || it == '\r' || it == ' ' || it == '\t' }
+        if (compact.isEmpty()) return ByteArray(0)
+        val decoded = runCatching { java.util.Base64.getDecoder().decode(compact) }.getOrNull()
+            ?: return null
+        return if (decoded.size.toLong() <= maxBytes) decoded else null
     }
 
     /** Keeps the extension (the extractor depends on it) but drops any path component. */

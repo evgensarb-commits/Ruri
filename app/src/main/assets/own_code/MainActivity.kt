@@ -2,7 +2,7 @@ package com.ruri
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.ClipData
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.content.pm.PackageManager
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -17,13 +18,31 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
+
+/** Canonical path of the encrypted provider-key store. Never readable through the bridge. */
+internal const val SECRETS_RELATIVE_PATH = "core/secrets.enc.json"
+
+/**
+ * True when [path] resolves to the encrypted key store, however it is spelled.
+ *
+ * The page may ask for `core//secrets.enc.json`, `core/./secrets.enc.json` or
+ * `memory/../core/secrets.enc.json`; comparing canonical paths is the only guard that closes
+ * every alias at once.
+ */
+internal fun isSecretsPath(root: File, path: String): Boolean =
+    FileManager.canonicalRelative(root, path.replace('\\', '/')) == SECRETS_RELATIVE_PATH
 
 class MainActivity : AppCompatActivity() {
     private lateinit var web: WebView
@@ -33,6 +52,24 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var activityResumed = false
     private var pendingMessageId: String? = null
     private val importFileRequestCode = 2002
+
+    /** The two Storage Access Framework flows: save the whole archive, or open one to restore. */
+    private lateinit var exportTransferLauncher: ActivityResultLauncher<Intent>
+    private lateinit var importTransferLauncher: ActivityResultLauncher<Intent>
+
+    /** The archive the Commander picked, copied to cache and verified, waiting for a confirm. */
+    @Volatile private var pendingTransferFile: File? = null
+
+    companion object {
+        private const val PENDING_TRANSFER_NAME = "pending_transfer.zip"
+        private const val EXPORT_STAGING_NAME = "transfer_export_staging.zip"
+
+        /**
+         * Must stay in step with `Vision.MAX_IMAGE_BYTES`: the bridge refuses an oversized
+         * image before Base64-decoding it, so the decoded payload can never exceed this.
+         */
+        internal const val MAX_IMAGE_TRANSFER_BYTES = 8L * 1024L * 1024L
+    }
 
     /** Files she may rewrite about herself. Episodic memory is deliberately absent. */
     // Files the Commander edits about her from the interface. The scene rules belong here: the
@@ -144,6 +181,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         web.addJavascriptInterface(Bridge(), "Ruri")
+        // Registered in onCreate so both survive a recreated view: the page is only ever allowed
+        // to start the system document picker, never to write a file path itself.
+        registerTransferLaunchers()
 
         NetState.refresh(this)
         val onboardingDone = runCatching {
@@ -189,6 +229,9 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         activityResumed = true
+        // A visible screen may open the clock app; the weak reference is what tells the alarm
+        // scheduler so, and onPause clears it again.
+        runCatching { AlarmScheduler.attach(this) }
         // The clock app may only be opened from a visible screen, so a request that was refused while
         // Ruri was in the background is delivered now, on this visit.
         runCatching {
@@ -208,6 +251,9 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         activityResumed = false
+        // From here on there is no visible screen, so the alarm scheduler must never offer the
+        // clock app's foreground window.
+        runCatching { AlarmScheduler.detachActivity() }
         // The scheduled retry stays armed. Dropping it here meant she stopped trying the moment the
         // screen went off, which is exactly when a long answer or a provider hiccup is most likely
         // to be resolved by the next attempt.
@@ -225,6 +271,14 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         // Without this, every configuration change leaked an Activity, a WebView and a worker
         // thread, and a turn finishing afterwards called into a destroyed Activity.
+        // A file picker still waiting for a result holds a callback into the dead WebView, so both
+        // pending callbacks are released before the view is torn down.
+        runCatching {
+            importFileCallback?.onReceiveValue(null)
+            importFileCallback = null
+        }
+        runCatching { exportTransferLauncher.unregister() }
+        runCatching { importTransferLauncher.unregister() }
         runCatching { mainHandler.removeCallbacksAndMessages(null) }
         runCatching { chatExecutor.shutdownNow() }
         runCatching { if (::web.isInitialized) web.destroy() }
@@ -237,6 +291,186 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+        }
+    }
+
+    // ------------------------------------------------------------ transfer (save / restore)
+
+    /**
+     * Both flows are plain Storage Access Framework pickers: the app never learns a filesystem
+     * path the Commander did not choose, and the copy is streamed in both directions.
+     */
+    private fun registerTransferLaunchers() {
+        exportTransferLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val uri = result.data?.data
+            if (result.resultCode != Activity.RESULT_OK || uri == null) {
+                notifyTransferResult(false, "Сохранение отменено: файл не выбран.")
+                return@registerForActivityResult
+            }
+            // Building and writing a multi-megabyte ZIP must never block the UI thread.
+            Thread {
+                val outcome = runCatching { writeTransferArchive(uri) }
+                val (ok, message) = outcome.getOrElse {
+                    false to ("Не удалось сохранить архив: " + (it.message ?: "ошибка"))
+                }
+                mainHandler.post { notifyTransferResult(ok, message) }
+            }.start()
+        }
+        importTransferLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val uri = result.data?.data
+            if (result.resultCode != Activity.RESULT_OK || uri == null) {
+                // A cancelled pick means "no archive chosen"; drop any stale staged copy.
+                pendingTransferFile?.let { runCatching { if (it.exists()) it.delete() } }
+                pendingTransferFile = null
+                notifyTransferResult(false, "Выбор архива отменён.")
+                return@registerForActivityResult
+            }
+            Thread {
+                val outcome = runCatching { stageTransferArchive(uri) }
+                mainHandler.post {
+                    outcome.onSuccess { payload ->
+                        notifyTransferInspected(payload)
+                    }.onFailure {
+                        notifyTransferResult(false, it.message ?: "Не удалось прочитать архив")
+                    }
+                }
+            }.start()
+        }
+    }
+
+    /** Suggests a timestamped file name; the picker is free to change it. */
+    private fun suggestedTransferName(): String = "ruri_full_backup_" +
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".zip"
+
+    private fun appVersion(): Pair<String, Int> = try {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getPackageInfo(packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+        (info.versionName ?: "") to code
+    } catch (e: Exception) {
+        "" to 0
+    }
+
+    /** Builds the archive in cache, then streams it into the document the Commander picked. */
+    private fun writeTransferArchive(uri: Uri): Pair<Boolean, String> {
+        val staging = File(cacheDir, EXPORT_STAGING_NAME)
+        if (staging.exists()) staging.delete()
+        try {
+            val (versionName, versionCode) = appVersion()
+            val exported = TransferManager.exportTo(filesDir, staging, versionName, versionCode)
+            if (!exported.ok || !staging.isFile) return false to exported.message
+            val output = contentResolver.openOutputStream(uri)
+                ?: return false to "Не удалось открыть выбранный файл для записи"
+            try {
+                output.use { target ->
+                    FileInputStream(staging).use { input ->
+                        input.copyTo(target, 64 * 1024)
+                    }
+                    target.flush()
+                }
+            } catch (e: Exception) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, uri) }
+                return false to "Не удалось записать архив: " + (e.message ?: "ошибка")
+            }
+            return true to ("Архив сохранён: " + exported.fileCount + " файлов, " +
+                exported.totalBytes + " байт. Храни его только офлайн.")
+        } catch (e: Exception) {
+            return false to (e.message ?: "Не удалось создать архив")
+        } finally {
+            if (staging.exists()) staging.delete()
+        }
+    }
+
+    /**
+     * Copies the chosen archive into cache with a hard 512 MiB ceiling, verifies it with
+     * [TransferManager.inspect] and hands the page a summary. Nothing live is touched yet.
+     */
+    private fun stageTransferArchive(uri: Uri): JSONObject {
+        val pending = File(cacheDir, PENDING_TRANSFER_NAME)
+        if (pending.exists()) pending.delete()
+        pendingTransferFile = null
+        var total = 0L
+        var overflow = false
+        try {
+            val input = contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Не удалось открыть выбранный файл")
+            input.use { source ->
+                pending.outputStream().use { target ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > TransferManager.MAX_ARCHIVE_BYTES) {
+                            overflow = true
+                            break
+                        }
+                        target.write(buffer, 0, count)
+                    }
+                    target.flush()
+                }
+            }
+        } catch (e: Exception) {
+            if (pending.exists()) pending.delete()
+            throw IllegalStateException("Не удалось прочитать выбранный файл: " + (e.message ?: "ошибка"), e)
+        }
+        if (overflow) {
+            // A partial copy is never left behind as a "pending" archive.
+            if (pending.exists()) pending.delete()
+            throw IllegalStateException("Архив больше 512 МиБ — такой файл не принимается.")
+        }
+        if (total <= 0L) {
+            if (pending.exists()) pending.delete()
+            throw IllegalStateException("Выбранный файл пуст.")
+        }
+        val info = try {
+            TransferManager.inspect(pending)
+        } catch (e: Exception) {
+            if (pending.exists()) pending.delete()
+            throw IllegalStateException(e.message ?: "Архив не прошёл проверку", e)
+        }
+        pendingTransferFile = pending
+        return JSONObject()
+            .put("created_at", info.createdAt)
+            .put("file_count", info.fileCount)
+            .put("total_bytes", info.totalBytes)
+            .put("secret_slots", JSONArray(info.secretSlots))
+            .put("version_name", info.versionName)
+            .put("version_code", info.versionCode)
+    }
+
+    private fun notifyTransferResult(success: Boolean, message: String) {
+        mainHandler.post {
+            if (!::web.isInitialized) return@post
+            runCatching {
+                web.evaluateJavascript(
+                    "window.onTransferResult && window.onTransferResult(" +
+                        success + "," + JSONObject.quote(message) + ")",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun notifyTransferInspected(payload: JSONObject) {
+        mainHandler.post {
+            if (!::web.isInitialized) return@post
+            runCatching {
+                web.evaluateJavascript(
+                    "window.onTransferInspected && window.onTransferInspected(" +
+                        JSONObject.quote(payload.toString()) + ")",
+                    null
+                )
+            }
         }
     }
 
@@ -375,7 +609,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun describeImage(name: String, base64: String): String {
             return try {
-                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                // The encoded length is checked before decoding: transport must never allocate a
+                // payload larger than the vision limit only to reject it afterwards.
+                val bytes = DocReader.decodeBounded(base64, MAX_IMAGE_TRANSFER_BYTES)
+                    ?: return JSONObject().put("ok", false)
+                        .put("error", "Изображение больше 8 МБ или повреждено.").toString()
                 val mime = Vision.mimeOf(bytes)
                     ?: return JSONObject().put("ok", false)
                         .put("error", "Это не изображение (PNG, JPEG, WebP или GIF)").toString()
@@ -405,7 +643,9 @@ class MainActivity : AppCompatActivity() {
             return try {
                 require(name.isNotBlank()) { "Имя файла пусто" }
                 require(base64.isNotBlank()) { "Файл пуст" }
-                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                // Checked before decoding, so a 200 MB attachment cannot be materialised.
+                val bytes = DocReader.decodeBounded(base64, DocReader.MAX_FILE_BYTES)
+                    ?: throw IllegalArgumentException("Файл больше 12 МБ или повреждён")
                 val stored = DocReader.store(filesDir, name, bytes)
                 val (ok, preview) = DocReader.read(filesDir, stored, 0)
                 JSONObject()
@@ -655,7 +895,6 @@ class MainActivity : AppCompatActivity() {
         fun paidModelId(): String = Route.paidModelId(filesDir)
 
         /** Model id used on routerai.ru (third provider option). */
-        @JavascriptInterface
         fun routeraiModelId(): String = Route.routerAiModelId(filesDir)
 
         @JavascriptInterface
@@ -701,7 +940,6 @@ class MainActivity : AppCompatActivity() {
             .toString()
 
         /** closerouter.dev model id and key, same slot scheme as routerai. */
-        @JavascriptInterface
         fun closeRouterModelId(): String = Route.closeRouterModelId(filesDir)
 
         @JavascriptInterface
@@ -790,30 +1028,34 @@ class MainActivity : AppCompatActivity() {
             return "OK"
         }
 
-        @JavascriptInterface
         fun hasPostNotificationsPermission(): Boolean = Build.VERSION.SDK_INT < 33 ||
             ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-        @JavascriptInterface
         fun requestPostNotificationsPermission(): String {
             return try { requestNotificationPermission(); "OK" }
             catch (e: Exception) { "ERROR: " + (e.message ?: "permission request failed") }
         }
 
+        /**
+         * Reads a data file for the page.
+         *
+         * The path is resolved to a canonical relative path first, so every alias hits the same
+         * guards as the plain spelling. The encrypted key store is never returned.
+         */
         @JavascriptInterface
-        fun read(path: String): String = when (path.replace('\\', '/').trimStart('/')) {
-            "core/config.json" -> readPublicRuntimeConfig()
-            "core/secrets.enc.json" -> ""
-            else -> FileManager.read(filesDir, path)
+        fun read(path: String): String {
+            val relative = FileManager.canonicalRelative(filesDir, path.replace('\\', '/'))
+                ?: return ""
+            if (isSecretsPath(filesDir, path)) return ""
+            return when (relative) {
+                "core/config.json" -> readPublicRuntimeConfig()
+                else -> FileManager.read(filesDir, relative)
+            }
         }
 
         @JavascriptInterface
         fun readLastEvents(filter: String, limit: Int): String =
             FileManager.readLastEvents(filesDir, filter, limit).toString()
-
-        @JavascriptInterface
-        fun readLastLines(path: String, limit: Int): String =
-            JSONArray(FileManager.readLastLines(filesDir, path, maxLines = limit.coerceIn(1, 1000))).toString()
 
         @JavascriptInterface
         fun readMemoryLayer(layer: String): String = when (layer) {
@@ -936,13 +1178,11 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "onboarding update failed") }
         }
 
-        @JavascriptInterface
         fun readPublicRuntimeConfig(): String {
             return try { SecretStore.readPublicRuntimeConfig(filesDir) }
             catch (e: Exception) { android.util.Log.e("Ruri", "Cannot read public runtime config", e); "{}" }
         }
 
-        @JavascriptInterface
         fun saveRuntimeConfig(content: String): String {
             return try { SecretStore.saveRuntimeConfig(filesDir, content); "OK" }
             catch (e: Exception) { "ERROR: " + (e.message ?: "config save failed") }
@@ -969,13 +1209,10 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "event append failed") }
         }
 
-        @JavascriptInterface
         fun list(path: String): String = FileManager.list(filesDir, path)
 
-        @JavascriptInterface
         fun exists(path: String): Boolean = FileManager.exists(filesDir, path)
 
-        @JavascriptInterface
         fun markCommanderSeen(): String {
             return try {
                 val latestReply = FileManager.readLastLines(
@@ -989,7 +1226,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "receipt update failed") }
         }
 
-        @JavascriptInterface
         fun openNotificationAccessSettings(): String {
             return try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -997,7 +1233,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "settings unavailable") }
         }
 
-        @JavascriptInterface
         fun hasUsageAccess(): Boolean = UsageAccessSensor.hasAccess(this@MainActivity)
 
         /** True when Android is allowed to keep her background work alive. */
@@ -1025,7 +1260,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        @JavascriptInterface
         fun openUsageAccessSettings(): String {
             return try {
                 startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -1033,7 +1267,6 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "usage access settings unavailable") }
         }
 
-        @JavascriptInterface
         fun openUrl(url: String): String {
             return try {
                 val uri = Uri.parse(url)
@@ -1043,60 +1276,74 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) { "ERROR: " + (e.message ?: "cannot open link") }
         }
 
+        /**
+         * Starts the "save everything" flow. Returns immediately: the page is told the outcome
+         * through `window.onTransferResult` once the Commander has chosen a destination and the
+         * streamed archive has been written there.
+         */
         @JavascriptInterface
-        fun importArchive(json: String): String {
+        fun exportTransfer(): String {
             return try {
-                val archive = JSONObject(json)
-                // An archive that does not carry the journal must never be imported: restore
-                // deletes live memory files that the archive lacks, so "no L0 in the archive"
-                // would have meant "delete the journal".
-                require(archive.has("memory/L0_raw.jsonl")) {
-                    "В архиве нет журнала L0 — такой архив не принимается"
-                }
-                LocalBackupManager.createSnapshot(filesDir)
-                val allowedRoots = listOf("core/", "memory/")
-                val keys = archive.keys()
-                while (keys.hasNext()) {
-                    val path = keys.next()
-                    val value = archive.opt(path)
-                    if (value !is String) continue
-                    if (path == "core/secrets.enc.json") continue
-                    if (!allowedRoots.any { path.startsWith(it) }) continue
-                    when (path) {
-                        "memory/L0_raw.jsonl" -> FileManager.replaceL0FromArchive(filesDir, value)
-                        "core/config.json" -> SecretStore.saveRuntimeConfig(filesDir, value)
-                        else -> FileManager.write(filesDir, path, value)
-                    }
-                }
-                "OK"
-            } catch (e: Exception) { "ERROR: " + (e.message ?: "invalid archive") }
-        }
-
-        @JavascriptInterface
-        fun exportArchive(json: String): String {
-            return try {
-                // Must live under the path FileProvider actually publishes
-                // (res/xml/filepaths.xml: files-path backup/exports/). Writing to cacheDir made
-                // getUriForFile throw, so memory export failed on every attempt.
-                val directory = File(filesDir, "backup/exports")
-                if (!directory.exists()) directory.mkdirs()
-                val archive = File(directory, "ruri_backup_" + System.currentTimeMillis() + ".json")
-                archive.writeText(json, Charsets.UTF_8)
-                val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", archive)
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/json"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newUri(contentResolver, "Архив Рури", uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, suggestedTransferName())
                 }
                 runOnUiThread {
-                    try { startActivity(Intent.createChooser(intent, "Сохранить архив Рури")) }
-                    catch (e: Exception) {
-                        Toast.makeText(this@MainActivity, "Не удалось открыть экспорт", Toast.LENGTH_LONG).show()
-                    }
+                    runCatching { exportTransferLauncher.launch(intent) }
+                        .onFailure {
+                            notifyTransferResult(false, "Не удалось открыть сохранение: " + (it.message ?: "ошибка"))
+                        }
                 }
                 "OK"
             } catch (e: Exception) { "ERROR: " + (e.message ?: "export failed") }
+        }
+
+        /** Opens the archive picker, verifies the chosen file and reports it — never restores. */
+        @JavascriptInterface
+        fun pickTransferToRestore(): String {
+            return try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    // Some file managers hand a .zip over as octet-stream, so both are offered.
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+                    )
+                }
+                runOnUiThread {
+                    runCatching { importTransferLauncher.launch(intent) }
+                        .onFailure {
+                            notifyTransferResult(false, "Не удалось открыть выбор файла: " + (it.message ?: "ошибка"))
+                        }
+                }
+                "OK"
+            } catch (e: Exception) { "ERROR: " + (e.message ?: "pick failed") }
+        }
+
+        /**
+         * Restores the archive the Commander already inspected and confirmed.
+         *
+         * The live tree is only replaced after the archive has fully verified, and the pending copy
+         * is deleted whether the restore succeeded or not.
+         */
+        @JavascriptInterface
+        fun restoreTransfer(): String {
+            val pending = pendingTransferFile
+            if (pending == null || !pending.isFile) {
+                return "ERROR: Сначала выбери файл архива"
+            }
+            pendingTransferFile = null
+            Thread {
+                val outcome = runCatching { TransferManager.restoreFrom(filesDir, pending) }
+                runCatching { if (pending.exists()) pending.delete() }
+                mainHandler.post {
+                    outcome.onSuccess { result -> notifyTransferResult(result.ok, result.message) }
+                        .onFailure { notifyTransferResult(false, it.message ?: "Восстановление не удалось") }
+                }
+            }.start()
+            return "OK"
         }
     }
 }

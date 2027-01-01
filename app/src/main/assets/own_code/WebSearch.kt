@@ -25,6 +25,9 @@ object WebSearch {
     /** Read timeout for one search: results answer fast, unlike a chat completion. */
     private const val READ_TIMEOUT_MS = 20_000
 
+    /** A search response is small; anything larger is an anomaly, not a result list. */
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
     private const val MAX_TITLE = 120
     private const val MAX_LINK = 500
     private const val MAX_SNIPPET = 300
@@ -75,7 +78,11 @@ object WebSearch {
                     false to "Поиск не сработал: HTTP $code"
                 }
             }
-            val raw = http.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val raw = http.inputStream.use { stream ->
+                val bytes = readBoundedStream(stream, MAX_RESPONSE_BYTES)
+                    ?: return false to "Поиск вернул слишком большой ответ."
+                bytes.toString(Charsets.UTF_8)
+            }
             formatResults(raw, trimmedQuery, take)
         } catch (e: Exception) {
             false to (e.message ?: "Ошибка поиска")
@@ -107,4 +114,22 @@ object WebSearch {
         return true to (lines.joinToString("\n") +
             "\nТекст страницы целиком читается инструментом read_url по ссылке.")
     }
+}
+
+/**
+ * Reads at most [maxBytes] from [input]; returns null the moment the stream would exceed it.
+ *
+ * Chunked on purpose: a provider or search engine that streams an endless body must not be able
+ * to exhaust memory before the limit is discovered. Shared by web search and the chat transport.
+ */
+internal fun readBoundedStream(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (output.size() + count > maxBytes) return null
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
 }

@@ -29,6 +29,9 @@ object Transport {
     /** Probes answer or fail fast: they are diagnostics, not generation. */
     const val PROBE_READ_TIMEOUT_MS = 20_000
 
+    /** A completion body is bounded: reasoning is not, but a hostile/huge body must not be read whole. */
+    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+
     sealed class Result {
         abstract val stages: JSONArray
         abstract val totalMs: Long
@@ -157,14 +160,22 @@ object Transport {
             )
 
             stageAt = System.nanoTime()
-            val text = try {
-                val stream = if (httpStatus in 200..299) connection.inputStream else connection.errorStream
-                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val bodyBytes = try {
+                readResponseBody(connection, httpStatus)
             } catch (e: Exception) {
                 val detail = simple(e)
                 addStage(stages, "READ", false, elapsed(stageAt), "тело ответа не прочитано · $detail")
                 return Result.Failure("network", httpStatus, detail, stages, elapsed(startedAt))
             }
+            if (bodyBytes == null) {
+                addStage(stages, "READ", false, elapsed(stageAt), "ответ слишком большой (больше 8 МиБ)")
+                return Result.Failure(
+                    "bad_response", httpStatus,
+                    "Ответ провайдера слишком большой (больше 8 МиБ) — не читаю.",
+                    stages, elapsed(startedAt)
+                )
+            }
+            val text = bodyBytes.toString(Charsets.UTF_8)
             addStage(stages, "READ", true, elapsed(stageAt), "${text.length} символов")
 
             val code = httpStatus ?: 0
@@ -289,10 +300,16 @@ object Transport {
             )
 
             stageAt = System.nanoTime()
-            val text = runCatching {
-                val stream = if (httpStatus in 200..299) connection.inputStream else connection.errorStream
-                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            }.getOrDefault("")
+            val readOutcome = runCatching { readResponseBody(connection, httpStatus) }
+            if (readOutcome.isSuccess && readOutcome.getOrNull() == null) {
+                addStage(stages, "READ", false, elapsed(stageAt), "ответ слишком большой (больше 8 МиБ)")
+                return Result.Failure(
+                    "bad_response", httpStatus,
+                    "Ответ провайдера слишком большой (больше 8 МиБ) — не читаю.",
+                    stages, elapsed(startedAt)
+                )
+            }
+            val text = readOutcome.getOrNull()?.toString(Charsets.UTF_8).orEmpty()
             addStage(stages, "READ", true, elapsed(stageAt), "${text.length} символов")
 
             val code = httpStatus ?: 0
@@ -350,10 +367,30 @@ object Transport {
             addStage(stages, "FALLBACK_WRITE", true, elapsed(writeAt), "проверка через /chat/completions")
             val code = connection.responseCode
             addStage(stages, "FALLBACK_HTTP", code in 200..299, 0L, "HTTP $code")
+            var tooLarge = false
             val text = runCatching {
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val stream = if (code in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+                stream?.use { input ->
+                    val bytes = readBoundedStream(input, MAX_RESPONSE_BYTES)
+                    if (bytes == null) {
+                        tooLarge = true
+                        ""
+                    } else {
+                        bytes.toString(Charsets.UTF_8)
+                    }
+                }.orEmpty()
             }.getOrDefault("")
+            if (tooLarge) {
+                return Result.Failure(
+                    "bad_response", code,
+                    "Ответ провайдера слишком большой (больше 8 МиБ) — не читаю.",
+                    stages, elapsed(startedAt)
+                )
+            }
             if (code in 200..299) {
                 Result.Success("", code, stages, elapsed(startedAt))
             } else {
@@ -367,6 +404,18 @@ object Transport {
         } finally {
             runCatching { connection?.disconnect() }
         }
+    }
+
+    /**
+     * Reads an HTTP body with a hard ceiling.
+     *
+     * A null stream means "no body" and yields an empty array; a null return means the body
+     * exceeded [MAX_RESPONSE_BYTES] and was abandoned. Either way the caller gets an honest stage.
+     */
+    private fun readResponseBody(connection: HttpURLConnection, status: Int?): ByteArray? {
+        val stream = (if (status in 200..299) connection.inputStream else connection.errorStream)
+            ?: return ByteArray(0)
+        return stream.use { readBoundedStream(it, MAX_RESPONSE_BYTES) }
     }
 
     /** Human-readable provider message from an error body. */

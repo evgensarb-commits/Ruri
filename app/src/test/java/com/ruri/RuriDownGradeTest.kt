@@ -441,7 +441,7 @@ class UiBridgeContractTest {
     @Test fun uiDefinesEveryNativeCallback() {
         val html = html()
         for (callback in listOf("onNativeChatResult", "onNativeChatError", "onNativeQueueState",
-            "startOnboarding", "openMessageById")) {
+            "onTransferResult", "onTransferInspected", "startOnboarding", "openMessageById")) {
             assertTrue("missing callback $callback", html.contains(callback))
         }
     }
@@ -3228,24 +3228,36 @@ class BrokenFeatureRepairTest {
         assertTrue("and report a failure instead of failing silently", fn.contains("alert("))
     }
 
-    @Test fun exportWritesWhereFileProviderCanServeIt() {
+    @Test fun theTransferExportGoesThroughSafInsteadOfFileProvider() {
         val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
-        val exports = activity.substringAfter("fun exportArchive(")
-            .substringBefore("runOnUiThread")
-        // cacheDir is not a published root, so getUriForFile threw and export never worked.
-        assertFalse("must not write into cacheDir", exports.contains("File(cacheDir"))
-        assertTrue("must write under files/backup/exports", exports.contains("File(filesDir, \"backup/exports\")"))
-        val paths = RepoSources.text("app/src/main/res/xml/filepaths.xml")
-        assertTrue("and the provider must publish exactly that path",
-            paths.contains("path=\"backup/exports/\""))
+        val export = activity.substringAfter("fun exportTransfer(): String")
+            .substringBefore("fun pickTransferToRestore")
+        // The old share-sheet/FileProvider path is gone: the destination is chosen through SAF
+        // and the archive is streamed into the document the Commander picked.
+        assertFalse("must not use FileProvider any more", export.contains("FileProvider"))
+        assertTrue("must ask the system for a destination",
+            export.contains("Intent.ACTION_CREATE_DOCUMENT"))
+        assertTrue("and ask for a zip", export.contains("application/zip"))
+        val writer = activity.substringAfter("private fun writeTransferArchive(")
+            .substringBefore("private fun stageTransferArchive(")
+        assertTrue("the archive is built by TransferManager", writer.contains("TransferManager.exportTo("))
+        assertTrue("and streamed into the chosen document", writer.contains("openOutputStream(uri)"))
     }
 
-    @Test fun anArchiveWithoutTheJournalIsRefused() {
+    @Test fun aRestoreWithoutAChosenArchiveIsRefused() {
         val activity = RepoSources.text("app/src/main/java/com/ruri/MainActivity.kt")
-        val import = activity.substringAfter("fun importArchive(").substringBefore("fun exportArchive(")
-        // Restore deletes live memory files the archive lacks, so a missing L0 means data loss.
-        assertTrue("L0 must be required", import.contains("archive.has(\"memory/L0_raw.jsonl\")"))
-        assertTrue("with an explanation", import.contains("не принимается"))
+        val restore = activity.substringAfter("fun restoreTransfer(): String")
+            .substringBefore("@JavascriptInterface")
+        // Restoring is only possible from an archive the page already inspected and confirmed.
+        assertTrue("restore must refuse without a staged archive",
+            restore.contains("ERROR: Сначала выбери файл архива"))
+        assertTrue("and use the verified TransferManager path",
+            restore.contains("TransferManager.restoreFrom(filesDir"))
+        // The L0 requirement moved into TransferManager.restoreFrom: it deletes live files the
+        // archive lacks, so an archive without the journal must still be refused there.
+        val manager = RepoSources.text("app/src/main/java/com/ruri/TransferManager.kt")
+        assertTrue(manager.contains("!verified.entries.containsKey(L0_PATH)"))
+        assertTrue(manager.contains("В архиве нет журнала L0"))
     }
 }
 
@@ -4971,9 +4983,16 @@ class ClockDeferralTest {
 
     @Test fun aVisibleActivityIsRecognised() {
         val scheduler = RepoSources.text("app/src/main/java/com/ruri/AlarmScheduler.kt")
-        // The visible path is only offered to an Activity; a service or worker context must defer.
-        assertTrue(scheduler.contains("(context as? android.app.Activity)"))
+        // The visible path is offered only while a real Activity is recorded in the weak reference;
+        // a service or worker context must defer instead.
+        assertTrue("the Activity must be held weakly",
+            scheduler.contains("WeakReference<android.app.Activity>"))
+        assertTrue("attach records an Activity context",
+            scheduler.contains("if (context is android.app.Activity)"))
+        assertTrue("foreground is computed from the weak reference",
+            scheduler.contains("foreground = hasForegroundActivity()"))
         assertTrue(scheduler.contains("visibleAllowed = visibleAllowed && foreground"))
+        assertTrue("pause must clear it", scheduler.contains("fun detachActivity()"))
     }
 
     @Test fun sheExplainsTheRealReason() {
