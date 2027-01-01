@@ -608,7 +608,11 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun describeImage(name: String, base64: String): String {
             return try {
-                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                // The encoded length is checked before decoding: transport must never allocate a
+                // payload larger than the vision limit only to reject it afterwards.
+                val bytes = DocReader.decodeBounded(base64, MAX_IMAGE_TRANSFER_BYTES)
+                    ?: return JSONObject().put("ok", false)
+                        .put("error", "Изображение больше 8 МБ или повреждено.").toString()
                 val mime = Vision.mimeOf(bytes)
                     ?: return JSONObject().put("ok", false)
                         .put("error", "Это не изображение (PNG, JPEG, WebP или GIF)").toString()
@@ -638,7 +642,9 @@ class MainActivity : AppCompatActivity() {
             return try {
                 require(name.isNotBlank()) { "Имя файла пусто" }
                 require(base64.isNotBlank()) { "Файл пуст" }
-                val bytes = android.util.Base64.decode(base64, android.util.Base64.DEFAULT)
+                // Checked before decoding, so a 200 MB attachment cannot be materialised.
+                val bytes = DocReader.decodeBounded(base64, DocReader.MAX_FILE_BYTES)
+                    ?: throw IllegalArgumentException("Файл больше 12 МБ или повреждён")
                 val stored = DocReader.store(filesDir, name, bytes)
                 val (ok, preview) = DocReader.read(filesDir, stored, 0)
                 JSONObject()

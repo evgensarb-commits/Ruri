@@ -2270,8 +2270,17 @@ function checkVision(){
     data && data.supported === true ? 'good' : 'bad');
 }
 
+/* Upload limits, checked before a FileReader ever materialises the bytes. The document limit
+   matches DocReader.MAX_FILE_BYTES; the image limit matches Vision's 8 MiB description ceiling. */
+var MAX_DOCUMENT_UPLOAD_BYTES = 12 * 1024 * 1024;
+var MAX_IMAGE_UPLOAD_BYTES = 8 * 1024 * 1024;
+
 function uploadImage(file){
   if(!file) return;
+  if(Number(file.size || 0) > MAX_IMAGE_UPLOAD_BYTES){
+    alert('Изображение больше 8 МБ — такое не обработается.');
+    return;
+  }
   var reader = new FileReader();
   reader.onload = function(event){
     try{
@@ -2331,6 +2340,10 @@ function loadDocuments(){
 function uploadDocument(file){
   if(!file) return;
   var status = $('docStatus');
+  if(Number(file.size || 0) > MAX_DOCUMENT_UPLOAD_BYTES){
+    setStatus('docStatus', 'Файл больше 12 МБ — читать не буду.', 'bad');
+    return;
+  }
   setStatus('docStatus', 'Читаю файл…', '');
   var reader = new FileReader();
   reader.onload = function(event){
