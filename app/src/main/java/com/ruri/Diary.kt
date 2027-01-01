@@ -49,17 +49,18 @@ object Diary {
             JSONObject().put("entries", JSONArray())
         } else {
             // A non-blank but unparsable diary must not be replaced by a single new entry.
-            runCatching { JSONObject(raw) }.getOrNull() ?: run {
-                runCatching {
-                    FileManager.write(
-                        root,
-                        "backup/unreadable_${System.currentTimeMillis()}_L2_diary.json",
-                        raw
-                    )
-                }
-                android.util.Log.w("Ruri", "L2 unreadable; diary entry skipped to protect memory")
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            if (parsed == null) {
+                preserveUnreadableDiary(root, raw, "unparsable")
                 return
             }
+            // Valid JSON whose `entries` has the wrong type is just as unreadable as broken JSON.
+            // Treating it as empty and writing one entry over it silently erased the whole diary.
+            if (parsed.has("entries") && parsed.opt("entries") !is JSONArray) {
+                preserveUnreadableDiary(root, raw, "invalid_shape")
+                return
+            }
+            parsed
         }
         val entries = d.optJSONArray("entries") ?: JSONArray()
         val total = maxOf(d.optLong("total_entries", entries.length().toLong()), entries.length().toLong()) + 1
@@ -93,6 +94,25 @@ object Diary {
         }
         d.put("entries", entries).put("total_entries", total).put("updated_at", System.currentTimeMillis())
         FileManager.write(root, "memory/L2_diary.json", d.toString(2))
+    }
+
+    /**
+     * Preserves a diary that cannot be read safely, and records why, before refusing to write.
+     * The original bytes are copied to backup/unreadable_* so nothing is lost.
+     */
+    private fun preserveUnreadableDiary(root: File, raw: String, reason: String) {
+        val stamp = System.currentTimeMillis()
+        runCatching {
+            FileManager.write(root, "backup/unreadable_${stamp}_L2_diary.json", raw)
+        }
+        runCatching {
+            FileManager.appendEvent(root, JSONObject()
+                .put("type", "diary_unreadable")
+                .put("reason", reason)
+                .put("bytes", raw.length)
+                .put("ts", stamp))
+        }
+        android.util.Log.w("Ruri", "L2 $reason; diary entry skipped to protect memory")
     }
 
     /** Bounded by weight rather than by silently dropping the oldest entry. */

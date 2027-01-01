@@ -68,12 +68,18 @@ object NightAudit {
             markDone(root, now, "нет данных для разбора")
             return false
         }
-        val result = MemoryConsolidator.requestBestModel(root, prompt) ?: run {
+        // The audit asks for its own shape (facts + thought), not the autobiography's "summary".
+        val result = MemoryConsolidator.requestBestModel(root, prompt) { parsed ->
+            parsed.has("facts") || parsed.has("thought")
+        } ?: run {
             // Not a failure of hers: leave the day unmarked so the next wake tries again.
             return false
         }
-        val reply = result.second
-        val applied = applyResult(root, reply, now, result.first)
+        // The reply is already parsed by requestBestModel; applying it used to receive the model
+        // NAME and always fail. A failure while applying must not consume the day either.
+        val applied = runCatching { applyResult(root, result.first, now) }.getOrNull() ?: run {
+            return false
+        }
         markDone(root, now, applied)
         return true
     }
@@ -182,8 +188,7 @@ object NightAudit {
         """.trimIndent()
     }
 
-    private fun applyResult(root: File, reply: String, now: Long, model: JSONObject): String {
-        val parsed = MemoryConsolidator.parseJson(reply) ?: return "ответ не разобран"
+    internal fun applyResult(root: File, parsed: JSONObject, now: Long): String {
         var stored = 0
         var thought = ""
 

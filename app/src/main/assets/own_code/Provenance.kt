@@ -58,6 +58,9 @@ object Provenance {
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
             if (item.optString("id") != claimId) continue
+            // A rejected claim is terminal. A later "challenge" must not resurrect it as merely
+            // challenged or overwrite the rejection trail that records the extractor's mistake.
+            if (item.optString("status") == STATUS_REJECTED) return false
             item.put("status", STATUS_CHALLENGED)
             item.put("challenged_at", System.currentTimeMillis())
             if (reason.isNotBlank()) item.put("challenge_reason", reason.take(300))

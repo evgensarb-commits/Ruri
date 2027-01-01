@@ -61,9 +61,13 @@ object MemoryPolicy {
         return raw.toInt().coerceIn(0, MAX_IMPORTANCE)
     }
 
-    /** A fact is pinned when it is important enough and not rejected. */
-    fun isPinnable(fact: JSONObject): Boolean =
-        importanceOf(fact) >= PINNED_AT && fact.optString("status", "asserted") != "rejected"
+    /** A fact is pinned when it is important enough and neither rejected nor challenged. */
+    fun isPinnable(fact: JSONObject): Boolean {
+        val status = fact.optString("status", Provenance.STATUS_ASSERTED)
+        return importanceOf(fact) >= PINNED_AT &&
+            status != Provenance.STATUS_REJECTED &&
+            status != Provenance.STATUS_CHALLENGED
+    }
 
     /**
      * True when this text is one of her own feelings rather than a fact about the world.

@@ -147,6 +147,10 @@ object MemoryConsolidator {
             .sortedByDescending { MemoryWeight.weightOf(it) }
         val safeFacts = JSONArray()
         for (fact in ranked.take(80)) {
+            // A rejected claim is worthless and a challenged one is not evidence. Feeding them to
+            // the autobiography let disputed material become part of who she is.
+            val status = fact.optString("status", "asserted")
+            if (status == Provenance.STATUS_REJECTED || status == Provenance.STATUS_CHALLENGED) continue
             val text = SecretRedactor.redactText(fact.optString("text"))
             if (text.isBlank() || text.contains(SecretRedactor.PLACEHOLDER)) continue
             // "Wake me at 10" and "errands at 16:00" are his to-do list. They used to be filed as
@@ -160,7 +164,7 @@ object MemoryConsolidator {
                     .put("category", fact.optString("category"))
                     .put("confidence", fact.optDouble("confidence", 0.0))
                     .put("origin", fact.optString("origin"))
-                    .put("status", fact.optString("status", "asserted"))
+                    .put("status", status)
                     .put("source_event_ids", fact.optJSONArray("source_event_ids") ?: JSONArray())
             )
         }
@@ -372,7 +376,11 @@ object MemoryConsolidator {
     private fun normalizeForCompare(value: String): String =
         value.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    internal fun requestBestModel(root: java.io.File, prompt: String): Pair<JSONObject, String>? {
+    internal fun requestBestModel(
+        root: java.io.File,
+        prompt: String,
+        accept: (JSONObject) -> Boolean = { it.optString("summary").isNotBlank() }
+    ): Pair<JSONObject, String>? {
         val config = try { JSONObject(SecretStore.readRuntimeConfig(root)) } catch (_: Exception) { return null }
         val models = config.optJSONArray("models") ?: return null
         if (models.length() == 0) return null
@@ -392,7 +400,7 @@ object MemoryConsolidator {
                 runCatching { RouteMeta.recordFailure(root, routeId, "other", Task.REASON) }
                 continue
             }
-            if (parsed.optString("summary").isNotBlank()) {
+            if (accept(parsed)) {
                 runCatching { RouteMeta.recordSuccess(root, routeId, Task.REASON) }
                 val name = model.optString("name", model.optString("id", "model"))
                 return parsed to name
