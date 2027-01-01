@@ -17,7 +17,6 @@ import java.util.zip.ZipInputStream
  */
 object DocReader {
     const val DIR = "documents"
-    private const val MAX_FILE_BYTES = 12L * 1024L * 1024L
     private const val PAGE_CHARS = 6000
     private const val MAX_OFFICE_ENTRIES = 2000
     private const val MAX_OFFICE_TOTAL_UNCOMPRESSED = 64 * 1024 * 1024
