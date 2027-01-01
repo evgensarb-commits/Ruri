@@ -458,19 +458,37 @@ object FileManager {
         return null
     }
 
+    /**
+     * Canonical `root`-relative path with `/` separators, or null when it escapes root / is blank.
+     *
+     * Every special-path guard in [write] compares this value, so aliases such as
+     * `core//config.json` or `core/./config.json` hit exactly the same rules as the plain path.
+     */
+    internal fun canonicalRelative(root: File, path: String): String? {
+        if (path.isBlank()) return null
+        val rootCanonical = root.canonicalFile
+        val candidate = File(rootCanonical, path).canonicalFile
+        if (!candidate.path.startsWith(rootCanonical.path + File.separator)) return null
+        val relative = rootCanonical.toPath().relativize(candidate.toPath()).toString()
+            .replace(File.separatorChar, '/')
+        return relative.ifBlank { null }
+    }
+
     fun write(root: File, path: String, content: String) {
-        val normalized = path.replace('\\', '/').trimStart('/')
-        // Compare resolved files, not strings: "memory//L0_raw.jsonl" and "memory/./L0_raw.jsonl"
-        // pass a string check and then canonicalise onto the real journal, which let an import
-        // replace the one file that must never be rewritten.
-        val isL0 = runCatching {
-            val target = safe(root, normalized)
-            val journal = safe(root, L0_PATH)
-            target != null && journal != null && target.canonicalPath == journal.canonicalPath
-        }.getOrDefault(false)
-        require(!isL0) { "L0 is append-only; use appendEvent or explicit archive restore" }
-        if (normalized == CONFIG_PATH) {
+        val relative = canonicalRelative(root, path)
+            ?: throw IllegalArgumentException("Invalid data path")
+        // Compare the canonical path, not the raw string: aliases used to slip past the guards
+        // and rewrite the one file that must never be rewritten.
+        require(relative != L0_PATH) {
+            "L0 is append-only; use appendEvent or explicit archive restore"
+        }
+        if (relative == CONFIG_PATH) {
             val json = JSONObject(content)
+            if (json.has("api_key") && !json.isNull("api_key")) {
+                require(json.opt("api_key") is String && json.optString("api_key").isBlank()) {
+                    "API keys must be saved through SecretStore"
+                }
+            }
             val models = json.optJSONArray("models")
             if (models != null) {
                 for (i in 0 until models.length()) {
@@ -480,9 +498,9 @@ object FileManager {
                 }
             }
         }
-        val target = safe(root, normalized) ?: throw IllegalArgumentException("Invalid data path")
+        val target = safe(root, relative) ?: throw IllegalArgumentException("Invalid data path")
         synchronized(lockFor(target)) {
-            val output = if (normalized == "memory/L4_state.json") {
+            val output = if (relative == "memory/L4_state.json") {
                 runCatching {
                     val incoming = JSONObject(content)
                     val existing = if (target.isFile) JSONObject(target.readText(Charsets.UTF_8)) else JSONObject()
@@ -528,12 +546,34 @@ object FileManager {
         if (messageId.isBlank()) return
         val target = safe(root, "memory/L4_state.json") ?: throw IllegalArgumentException("Invalid L4 path")
         synchronized(lockFor(target)) {
-            val state = if (target.isFile) {
-                runCatching { JSONObject(target.readText(Charsets.UTF_8)) }.getOrElse { JSONObject() }
-            } else JSONObject()
+            val raw = if (target.isFile) target.readText(Charsets.UTF_8) else ""
+            val state = if (raw.isBlank()) JSONObject() else try {
+                JSONObject(raw)
+            } catch (_: Exception) {
+                // S9: keep the damaged text before resetting, so nothing is silently destroyed.
+                preserveCorruptL4(root, raw)
+                JSONObject()
+            }
             state.put(key, messageId)
             atomicWrite(target, state.toString(2))
         }
+    }
+
+    /** Copies damaged L4 bytes to `backup/L4_state_corrupt_<ts>.json`; never overwrites. */
+    private fun preserveCorruptL4(root: File, raw: String) {
+        if (raw.isBlank()) return
+        val directory = File(root, "backup")
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw IllegalStateException("Cannot create backup directory")
+        }
+        val base = "L4_state_corrupt_" + System.currentTimeMillis()
+        var target = File(directory, "$base.json")
+        var counter = 2
+        while (target.exists()) {
+            target = File(directory, base + "_" + counter + ".json")
+            counter++
+        }
+        atomicWrite(target, raw)
     }
 
     fun lastAppendTimestamp(root: File): Long {

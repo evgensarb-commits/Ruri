@@ -49,6 +49,8 @@ object SecretStore {
 
     internal fun redactRuntimeConfigForWeb(rawConfig: String): String {
         val config = JSONObject(rawConfig)
+        // S4: a legacy top-level key must never survive into what the WebView can read.
+        config.remove("api_key")
         val models = config.optJSONArray("models") ?: JSONArray()
         for (index in 0 until models.length()) {
             val model = models.optJSONObject(index) ?: continue
@@ -100,6 +102,8 @@ object SecretStore {
             model.remove("clear_api_key")
         }
 
+        // S4: also drop a legacy top-level key so it can never be persisted in plaintext.
+        config.remove("api_key")
         writeSecrets(root, secrets)
         FileManager.write(root, CONFIG_FILE, config.toString(2))
         Unit
@@ -244,6 +248,38 @@ object SecretStore {
 
     /** Whether a third-party key is stored in this slot, without exposing it. */
     fun hasSecret(root: File, slot: String): Boolean = hasModelKey(root, slot)
+
+    /**
+     * Returns a copy of the whole decrypted slot map.
+     *
+     * Used by the transfer archive to carry provider keys into `secrets.json`. Throws when the
+     * encrypted store cannot be opened, so an export can fail honestly instead of silently
+     * shipping a keyless archive.
+     */
+    fun allSecrets(root: File): JSONObject = synchronized(lock) {
+        JSONObject(readSecrets(root).toString())
+    }
+
+    /**
+     * Replaces the encrypted slot map with the given flat string map.
+     *
+     * The current store is read first, so a damaged store throws without anything being written.
+     * Only non-blank string values are kept; a non-string value is rejected before the write.
+     */
+    fun replaceSecrets(root: File, secrets: JSONObject) = synchronized(lock) {
+        readSecrets(root)
+        val filtered = JSONObject()
+        val keys = secrets.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = secrets.opt(key)
+            require(value is String) {
+                "secrets.json должен содержать только строковые значения"
+            }
+            if (value.isNotBlank()) filtered.put(key, value)
+        }
+        writeSecrets(root, filtered)
+    }
 
     fun removeModelKey(root: File, routeId: String) = synchronized(lock) {
         if (routeId.isBlank()) return@synchronized
